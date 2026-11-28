@@ -1,5 +1,5 @@
 {
- "about": "GREYS retail wine counter cards for GREYS Studio. Batch 1 (2026-11-15): every wine in the Square Retail Wine category (plus RTL-named bottles) that sold 2026-09-02 to 2026-11-15 and is still a retail item. Researched producer, region, grape and tasting notes. type picks the badge glass (red, white, rose, orange, sparkling, sparkling-rose, dessert, port); line is the rust line under the band. Rebuild with tools/cheese-cards (node build.js --wine); see its README.",
+ "about": "GREYS retail wine counter cards for GREYS Studio. Batch 1 (2026-11-15): every wine in the Square Retail Wine category (plus RTL-named bottles) that sold 2026-09-02 to 2026-11-15 and is still a retail item. desc is the line on the card: since 2026-11-28 it is the wine in the words of the Memphis wine list staff guide (\"Talk about wine in 5 simple words\"), in the guide's order: Dry or Sweet · Light, Medium or Full · Zippy (high acid; Round for a softer white) · Smooth, A little grip or Grippy (tannin, reds only) · Fruity or Savory (Toasty for bubbles, the guide's word for them). The acid word is left off a red that isn't notably zippy. words_before is the 2026-11-23 line it replaced; research is the 2026-11-15 note with producer, place and tasting detail. type picks the badge glass (red, white, rose, orange, sparkling, sparkling-rose, dessert, port); line is the rust line under the band. Rebuild with tools/cheese-cards (node build.js --wine); see its README.",
  "batch_2026_11_15": {
   "window": "2026-09-02 to 2026-11-15",
   "source": "Square Reporting ItemSales + Catalog",
@@ -31,8 +31,10 @@
    "grape": "Gamay",
    "type": "red",
    "line": "Arroyo Seco, Monterey, California",
-   "desc": "Russell Joyce's whole-cluster Gamay from a cool, windy corner of Monterey. Light and juicy, with sour cherry, cranberry, strawberry and herbs.",
-   "price": "$27.00"
+   "desc": "Dry · Light · Zippy · Smooth · Fruity",
+   "price": "$27.00",
+   "research": "Russell Joyce's whole-cluster Gamay from a cool, windy corner of Monterey. Light and juicy, with sour cherry, cranberry, strawberry and herbs.",
+   "words_before": "Dry · Light · Bright · Soft · Juicy"
   },
   {
    "design_id": "dwc7jyni3w6gpycbahggsdy5qgd",
@@ -45,8 +47,10 @@
    "grape": "Sauvignon Blanc",
    "type": "white",
    "line": "Marlborough, New Zealand",
-   "desc": "Fermented in concrete eggs and old French oak for a rounder, creamier Kiwi Sauvignon. Fresh herbs, gooseberry, passionfruit and lime.",
-   "price": "$28.00"
+   "desc": "Dry · Medium · Zippy · Fruity",
+   "price": "$28.00",
+   "research": "Fermented in concrete eggs and old French oak for a rounder, creamier Kiwi Sauvignon. Fresh herbs, gooseberry, passionfruit and lime.",
+   "words_before": "Dry · Medium · Zesty · Round · Herbal"
   },
   {
    "design_id": "dwcbqw57z2bsbaoavrs5zhqm6oy",
@@ -59,8 +63,10 @@
    "grape": "Sauvignon Vert",
    "type": "white",
    "line": "Montone, Umbria, Italy",
-   "desc": "From a small family winery in the green hills of Montone, Umbria. The Cordonis grow their own grapes and make just a handful of artisan wines.",
-   "price": "$27.00"
+   "desc": "Dry · Light · Zippy · Fruity",
+   "price": "$27.00",
+   "research": "From a small family winery in the green hills of Montone, Umbria. The Cordonis grow their own grapes and make just a handful of artisan wines.",
+   "words_before": "Dry · Light · Crisp · Fresh · Herbal"
   },
   {
    "design_id": "dwcws56dpaymzvply4p4z2fksig",
@@ -73,8 +79,10 @@
    "grape": "Gamay",
    "type": "red",
    "line": "Beaujolais, France  ·  Gamay",
-   "desc": "One of Beaujolais' ten crus, from the steep slopes of Mont Brouilly and its hard blue stone. Dark berries, a little pepper and a mineral edge.",
-   "price": "$34.00"
+   "desc": "Dry · Medium · Zippy · A little grip · Fruity",
+   "price": "$34.00",
+   "research": "One of Beaujolais' ten crus, from the steep slopes of Mont Brouilly and its hard blue stone. Dark berries, a little pepper and a mineral edge.",
+   "words_before": "Dry · Medium · Bright · Firm · Mineral"
   },
   {
    "design_id": "dwcrgbukobjlhkdrqc7b7ab6pxi",
@@ -87,8 +95,10 @@
    "grape": "Malbec, Mourvèdre",
    "type": "red",
    "line": "Santa Barbara  ·  Malbec  ·  Mourvèdre",
-   "desc": "From Master of Wine Amy Christine, co-owner of Holus Bolus in Santa Barbara County. A California red built on Malbec and Mourvèdre.",
-   "price": "$32.00"
+   "desc": "Dry · Full · Grippy · Savory",
+   "price": "$32.00",
+   "research": "From Master of Wine Amy Christine, co-owner of Holus Bolus in Santa Barbara County. A California red built on Malbec and Mourvèdre.",
+   "words_before": "Dry · Full · Grippy · Bold · Savory"
   },
   {
    "design_id": "dwcatypwofoed74zc5uo2574neg",
@@ -101,8 +111,10 @@
    "grape": "Mondeuse Noire",
    "type": "red",
    "line": "Savoie, France",
-   "desc": "Savoie's native red grape: light on its feet, with dark berries, violets and a peppery kick. A natural with Beaufort and other Alpine cheeses.",
-   "price": "$25.00"
+   "desc": "Dry · Medium · A little grip · Savory",
+   "price": "$25.00",
+   "research": "Savoie's native red grape: light on its feet, with dark berries, violets and a peppery kick. A natural with Beaufort and other Alpine cheeses.",
+   "words_before": "Dry · Light · Bright · Peppery · Floral"
   },
   {
    "design_id": "dwcftqmcztokj27c3firyt4flrx",
@@ -115,8 +127,10 @@
    "grape": "Picpoul",
    "type": "white",
    "line": "Languedoc, France",
-   "desc": "Grown around the Étang de Thau, a saltwater lagoon famous for its oysters. Zesty lemon, green apple and a salty snap. The name means “lip stinger.”",
-   "price": "$20.00"
+   "desc": "Dry · Light · Zippy · Fruity",
+   "price": "$20.00",
+   "research": "Grown around the Étang de Thau, a saltwater lagoon famous for its oysters. Zesty lemon, green apple and a salty snap. The name means “lip stinger.”",
+   "words_before": "Dry · Light · Zesty · Lean · Salty"
   },
   {
    "design_id": "dwcc6himf6fabucyl3t6xude53l",
@@ -129,8 +143,10 @@
    "grape": "Bobal",
    "type": "red",
    "line": "Ribera del Júcar, Spain",
-   "desc": "Spain's under-the-radar native red, grown inland between Valencia and La Mancha. Deep color with black cherry, plum and a little spice.",
-   "price": "$16.00"
+   "desc": "Dry · Full · A little grip · Fruity",
+   "price": "$16.00",
+   "research": "Spain's under-the-radar native red, grown inland between Valencia and La Mancha. Deep color with black cherry, plum and a little spice.",
+   "words_before": "Dry · Full · Firm · Bold · Spicy"
   },
   {
    "design_id": "dwci52zn55ull73dxyyfe37cu3s",
@@ -143,8 +159,10 @@
    "grape": "Sylvaner",
    "type": "white",
    "line": "Moravia, Czech Republic",
-   "desc": "From the Thaya winery near Znojmo, by the Dyje (Thaya) River and the Austrian border. Crisp and herbal, with green apple and pear.",
-   "price": "$26.00"
+   "desc": "Dry · Light · Zippy · Savory",
+   "price": "$26.00",
+   "research": "From the Thaya winery near Znojmo, by the Dyje (Thaya) River and the Austrian border. Crisp and herbal, with green apple and pear.",
+   "words_before": "Dry · Light · Crisp · Fresh · Herbal"
   },
   {
    "design_id": "dwcldp7jy33oz7j4dyu56vmfygm",
@@ -157,8 +175,10 @@
    "grape": "Cabernet Sauvignon, Cabernet Franc, Petit Verdot, Merlot",
    "type": "red",
    "line": "Stellenbosch, South Africa",
-   "desc": "A Cabernet-led Bordeaux blend from the cool lower slopes of the Helderberg, by Longridge winemaker Jasper Raats. Red berries, cherry and bay leaf.",
-   "price": "$34.00"
+   "desc": "Dry · Medium · A little grip · Fruity",
+   "price": "$34.00",
+   "research": "A Cabernet-led Bordeaux blend from the cool lower slopes of the Helderberg, by Longridge winemaker Jasper Raats. Red berries, cherry and bay leaf.",
+   "words_before": "Dry · Medium · Firm · Structured · Herbal"
   },
   {
    "design_id": "dwccllvzubcvmn7px47hz36mnph",
@@ -171,8 +191,10 @@
    "grape": "Pinotage",
    "type": "red",
    "line": "Stellenbosch, South Africa",
-   "desc": "South Africa's own grape, a 1925 cross of Pinot Noir and Cinsault, made here in an elegant style. Raspberry, cedar and a whiff of rosemary.",
-   "price": "$33.00"
+   "desc": "Dry · Medium · Smooth · Savory",
+   "price": "$33.00",
+   "research": "South Africa's own grape, a 1925 cross of Pinot Noir and Cinsault, made here in an elegant style. Raspberry, cedar and a whiff of rosemary.",
+   "words_before": "Dry · Medium · Silky · Elegant · Earthy"
   },
   {
    "design_id": "dwc3mzgc3jnywvpmhbdrj4d6x2e",
@@ -185,8 +207,10 @@
    "grape": "Pinot Gris",
    "type": "white",
    "line": "Ribbon Ridge, Oregon",
-   "desc": "From Ridgecrest, the first vineyard on Oregon's Ribbon Ridge, planted by Harry Peterson-Nedry in 1980. Pear, peach and citrus with crisp acidity.",
-   "price": "$27.00"
+   "desc": "Dry · Medium · Zippy · Fruity",
+   "price": "$27.00",
+   "research": "From Ridgecrest, the first vineyard on Oregon's Ribbon Ridge, planted by Harry Peterson-Nedry in 1980. Pear, peach and citrus with crisp acidity.",
+   "words_before": "Dry · Medium · Crisp · Round · Fruity"
   },
   {
    "design_id": "dwcgk4fdx6wauwad54dv5fbxkan",
@@ -199,8 +223,10 @@
    "grape": "Hondarrabi Zuri",
    "type": "white",
    "line": "Basque Country  ·  Hondarrabi Zuri",
-   "desc": "The Basque coast's own white: lighter in alcohol, with a gentle spritz. Citrus, stone fruit and a salty, mineral snap. Pour it from up high.",
-   "price": "$32.00"
+   "desc": "Dry · Light · Zippy · Fruity",
+   "price": "$32.00",
+   "research": "The Basque coast's own white: lighter in alcohol, with a gentle spritz. Citrus, stone fruit and a salty, mineral snap. Pour it from up high.",
+   "words_before": "Dry · Light · Zesty · Spritzy · Salty"
   },
   {
    "design_id": "dwcdmm3xjf6wsb5ldkmff6x3g4t",
@@ -213,8 +239,10 @@
    "grape": "Barbera, Nebbiolo",
    "type": "red",
    "line": "South Australia  ·  Barbera  ·  Nebbiolo",
-   "desc": "An Aussie take on Piedmont's grapes, named for Barolo's truffle hunters and their dogs. Cherry, herbs and a savory, amaro-like finish.",
-   "price": "$34.00"
+   "desc": "Dry · Medium · Grippy · Savory",
+   "price": "$34.00",
+   "research": "An Aussie take on Piedmont's grapes, named for Barolo's truffle hunters and their dogs. Cherry, herbs and a savory, amaro-like finish.",
+   "words_before": "Dry · Medium · Grippy · Savory · Herbal"
   },
   {
    "design_id": "dwc5v7ocm6cljgqdxg6adixf7cr",
@@ -227,8 +255,10 @@
    "grape": "Pinot Noir",
    "type": "red",
    "line": "Santa Barbara County, California",
-   "desc": "Jaffurs is best known for Rhône-style wines; this is their Santa Barbara County Pinot. Cherry, sage and orange peel over black tea and spice.",
-   "price": "$30.00"
+   "desc": "Dry · Medium · Zippy · Smooth · Savory",
+   "price": "$30.00",
+   "research": "Jaffurs is best known for Rhône-style wines; this is their Santa Barbara County Pinot. Cherry, sage and orange peel over black tea and spice.",
+   "words_before": "Dry · Medium · Silky · Bright · Earthy"
   },
   {
    "design_id": "dwc2to5ue7o47hmh4bgfzprqggx",
@@ -241,8 +271,10 @@
    "grape": "Sémillon blend",
    "type": "dessert",
    "line": "Bordeaux, France  ·  Sémillon blend",
-   "desc": "Bordeaux's famous sweet wine, from grapes touched by noble rot. Honey, apricot and orange marmalade. Classic with blue cheese, especially Roquefort.",
-   "price": "$24.00"
+   "desc": "Sweet · Full · Round · Fruity",
+   "price": "$24.00",
+   "research": "Bordeaux's famous sweet wine, from grapes touched by noble rot. Honey, apricot and orange marmalade. Classic with blue cheese, especially Roquefort.",
+   "words_before": "Sweet · Full · Lush · Bright · Honeyed"
   },
   {
    "design_id": "dwcpucb2nkc6a7c3g3fh5kdf75j",
@@ -255,8 +287,10 @@
    "grape": "Cinsault",
    "type": "red",
    "line": "Breedekloof, South Africa",
-   "desc": "From a seventh-generation family estate in the Slanghoek Valley. Light and juicy, somewhere between a rosé and a red. Serve it a little cool.",
-   "price": "$25.00"
+   "desc": "Dry · Light · Smooth · Fruity",
+   "price": "$25.00",
+   "research": "From a seventh-generation family estate in the Slanghoek Valley. Light and juicy, somewhere between a rosé and a red. Serve it a little cool.",
+   "words_before": "Dry · Light · Soft · Juicy · Fruity"
   },
   {
    "design_id": "dwc6zmr7vnmm3ihxqios2erctcf",
@@ -269,8 +303,10 @@
    "grape": "Chardonnay",
    "type": "sparkling",
    "line": "Avize, Champagne  ·  Chardonnay",
-   "desc": "Grower Champagne from a family estate in Avize, in the Côte des Blancs, founded in 1920. All Grand Cru Chardonnay: chalky, mineral and lightly toasty.",
-   "price": "$99.00"
+   "desc": "Dry · Medium · Zippy · Toasty",
+   "price": "$99.00",
+   "research": "Grower Champagne from a family estate in Avize, in the Côte des Blancs, founded in 1920. All Grand Cru Chardonnay: chalky, mineral and lightly toasty.",
+   "words_before": "Dry · Medium · Crisp · Bubbly · Toasty"
   },
   {
    "design_id": "dwcujpk5ii6ckhgylehvpz73jl7",
@@ -283,8 +319,10 @@
    "grape": "País",
    "type": "red",
    "line": "Maule Valley, Chile",
-   "desc": "País came to Chile with Spanish missionaries in the 1500s. Rafael Tirado makes it light and lively: blood orange, red cherry and herbs.",
-   "price": "$36.00"
+   "desc": "Dry · Light · Zippy · Smooth · Fruity",
+   "price": "$36.00",
+   "research": "País came to Chile with Spanish missionaries in the 1500s. Rafael Tirado makes it light and lively: blood orange, red cherry and herbs.",
+   "words_before": "Dry · Light · Bright · Soft · Juicy"
   },
   {
    "design_id": "dwcyznokgg6nidjhzwrlf5iobxs",
@@ -297,8 +335,10 @@
    "grape": "Garnacha",
    "type": "red",
    "line": "Castilla-La Mancha, Spain",
-   "desc": "Organic, unoaked Garnacha from central Spain. Ripe cherry and red berries with a peppery, violet-scented finish. Easy with charcuterie.",
-   "price": "$20.00"
+   "desc": "Dry · Medium · Smooth · Fruity",
+   "price": "$20.00",
+   "research": "Organic, unoaked Garnacha from central Spain. Ripe cherry and red berries with a peppery, violet-scented finish. Easy with charcuterie.",
+   "words_before": "Dry · Medium · Soft · Juicy · Peppery"
   },
   {
    "design_id": "dwcqkxga6644dtuqhbje6zs2omw",
@@ -311,8 +351,10 @@
    "grape": "Touriga Nacional, Touriga Franca, Tinta Roriz, Tinta Barroca",
    "type": "port",
    "line": "Douro Valley, Portugal",
-   "desc": "From Kopke, the oldest Port house, founded in 1638. Aged in oak casks: dried fruit, toasted nuts, caramel and spice. Lovely with blue cheese.",
-   "price": "$25.00"
+   "desc": "Sweet · Full · Smooth · Fruity",
+   "price": "$25.00",
+   "research": "From Kopke, the oldest Port house, founded in 1638. Aged in oak casks: dried fruit, toasted nuts, caramel and spice. Lovely with blue cheese.",
+   "words_before": "Sweet · Full · Smooth · Nutty · Warm"
   },
   {
    "design_id": "dwccdufieqcfkdrrlm33jr4a6cz",
@@ -325,8 +367,10 @@
    "grape": "Chenin Blanc",
    "type": "white",
    "line": "Breedekloof, South Africa",
-   "desc": "From a small family estate in Breedekloof, made by winemaker Elizma Visser. Lime, grapefruit and nectarine with a hint of honey and chamomile.",
-   "price": "$26.00"
+   "desc": "Dry · Medium · Zippy · Fruity",
+   "price": "$26.00",
+   "research": "From a small family estate in Breedekloof, made by winemaker Elizma Visser. Lime, grapefruit and nectarine with a hint of honey and chamomile.",
+   "words_before": "Dry · Medium · Bright · Round · Floral"
   },
   {
    "design_id": "dwci73zs6sov6faubgp6pewf3ni",
@@ -339,8 +383,10 @@
    "grape": "Pinot Noir",
    "type": "sparkling-rose",
    "line": "Côte des Bar, Champagne  ·  Pinot Noir",
-   "desc": "A Rosé de Cuvaison: all Pinot Noir, given a short soak on the skins for its color. Rose petal, crushed red berries and kirsch.",
-   "price": "$62.00"
+   "desc": "Dry · Medium · Zippy · Fruity",
+   "price": "$62.00",
+   "research": "A Rosé de Cuvaison: all Pinot Noir, given a short soak on the skins for its color. Rose petal, crushed red berries and kirsch.",
+   "words_before": "Dry · Medium · Crisp · Bubbly · Fruity"
   },
   {
    "design_id": "dwcsow3benpv6ajygcmcg45hhyg",
@@ -353,8 +399,10 @@
    "grape": "Pinot Nero (Pinot Noir)",
    "type": "red",
    "line": "Montone, Umbria, Italy",
-   "desc": "Pinot Noir (Pinot Nero in Italian) from the Cordoni family's small estate in Montone, Umbria, where they grow their own grapes.",
-   "price": "$27.00"
+   "desc": "Dry · Light · Zippy · Smooth · Fruity",
+   "price": "$27.00",
+   "research": "Pinot Noir (Pinot Nero in Italian) from the Cordoni family's small estate in Montone, Umbria, where they grow their own grapes.",
+   "words_before": "Dry · Light · Silky · Bright · Earthy"
   },
   {
    "design_id": "dwc7bpg7prryjkisdqu6plsx32j",
@@ -367,8 +415,10 @@
    "grape": "Chardonnay",
    "type": "white",
    "line": "Montone, Umbria, Italy",
-   "desc": "Estate-grown Chardonnay from the Cordoni family, who make wine in the hills of Umbria and keep a second home in Knoxville, Tennessee.",
-   "price": "$27.00"
+   "desc": "Dry · Medium · Round · Fruity",
+   "price": "$27.00",
+   "research": "Estate-grown Chardonnay from the Cordoni family, who make wine in the hills of Umbria and keep a second home in Knoxville, Tennessee.",
+   "words_before": "Dry · Medium · Round · Soft · Fruity"
   },
   {
    "design_id": "dwcv7ztluwg77ycfyjies6wggpc",
@@ -381,8 +431,14 @@
    "grape": "Albariño",
    "type": "white",
    "line": "Rías Baixas, Spain",
-   "desc": "From Jorge Ordóñez, who helped introduce Albariño to America. Old vines in Rías Baixas give stone fruit, citrus and pear with a salty finish.",
-   "price": "$30.00"
+   "desc": "Dry · Light · Zippy · Fruity",
+   "price": "$30.00",
+   "research": "From Jorge Ordóñez, who helped introduce Albariño to America. Old vines in Rías Baixas give stone fruit, citrus and pear with a salty finish.",
+   "words_before": "Dry · Light · Crisp · Zesty · Salty"
   }
- ]
+ ],
+ "words_2026_11_28": {
+  "source": "GREYS Memphis Wine List Staff Guide (Kurt Mullican, emailed 2026-11-28), page 1: Talk about wine in 5 simple words",
+  "mondeuse": "The one retail wine the guide covers. Its words follow the guide's own entry (medium body, peppery, a little rustic) rather than the 2026-11-23 line."
+ }
 }

@@ -1,7 +1,8 @@
 // Builds GREYS Studio counter cards with the real Studio renderer: cheese cards from studio/data/cheese-cards.json,
 // or wine cards from studio/data/wine-cards.json with --wine.
 // Writes out/rows.json (out-wine/ for wine; studio_designs rows, thumbs included) and, with --png, 300 dpi PNGs in out/png.
-//   npm i && node build.js [--wine] [--png] [--only dccxxx,dccyyy] [--chrome /usr/bin/google-chrome]
+// With --pdf, also the print sheets the 🖨 Print Cards tab makes (letter, 8 to a sheet, cut marks) as out*/cards.pdf.
+//   npm i && node build.js [--wine] [--png] [--pdf] [--only dccxxx,dccyyy] [--chrome /usr/bin/google-chrome]
 const fs = require('fs'), http = require('http'), path = require('path');
 const { chromium } = require('playwright');
 const REPO = path.resolve(__dirname, '../..');
@@ -64,9 +65,24 @@ const srv = http.createServer((q, r) => {
     const iso = new Date(res.d.createdAt).toISOString();
     rows.push({ id: res.d.id, name: res.d.name, w: res.d.w, h: res.d.h, unit: res.d.unit, kind: res.d.kind, page_count: 1, thumb: res.thumb, pages: res.d.pages, created_at: iso, updated_at: iso });
     if (res.diag.warn.length) warns.push(c.name + ': ' + res.diag.warn.join(', '));
+    if (process.argv.includes('--diag')) console.log(c.design_id.padEnd(30), JSON.stringify(res.diag));
     if (res.png) fs.writeFileSync(path.join(OUT, 'png', String(i).padStart(3, '0') + '-' + c.design_id + '.png'), Buffer.from(res.png.split(',')[1], 'base64'));
   }
   fs.writeFileSync(path.join(OUT, 'rows.json'), JSON.stringify(rows));
+  if (process.argv.includes('--pdf')) {
+    // the same sheet code as the Print Cards tab (studio/js/sheets.js), so this file is what staff would print
+    await page.addScriptTag({ url: '/studio/js/sheets.js' });
+    const b64 = await page.evaluate(async ([rows, title]) => {
+      const S = window.GS.Sheets, images = {};
+      for (const r of rows) images[r.id] = await S.jpeg({ w: r.w, h: r.h, unit: r.unit, pages: r.pages }, 300);
+      const sheets = S.pages(rows.map((r) => ({ id: r.id, n: 1 })), S.plan(S.DEFAULT).per);
+      const buf = new Uint8Array(await S.pdf({ layout: S.DEFAULT, pages: sheets, images, marks: true, title }).arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+      return btoa(bin);
+    }, [rows, 'GREYS ' + KIND + ' cards']);
+    fs.writeFileSync(path.join(OUT, 'cards.pdf'), Buffer.from(b64, 'base64'));
+  }
   console.log(`${rows.length} cards -> ${path.basename(OUT)}/rows.json` + (warns.length ? '\nCHECK:\n' + warns.join('\n') : ''));
   await browser.close(); srv.close();
 })().catch((e) => { console.error(e); process.exit(1); });
