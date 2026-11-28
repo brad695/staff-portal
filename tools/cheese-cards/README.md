@@ -38,7 +38,14 @@ Edit `studio/data/cheese-cards.json`. One entry per Square item:
 | `sub` | the producer (or a style word when the producer isn't known) |
 | `line` | the rust line, parts joined with `  ·  ` — the place, plus the grape when the title doesn't already say it. `origin` and `grape` keep the full detail |
 | `type` | picks the glass on the badge: `red`, `white`, `rose`, `orange`, `sparkling`, `sparkling-rose`, `dessert` or `port` (`studio/graphics/wine-*.svg`) |
+| `desc` | the wine in the staff guide's five words, in the guide's order (see below) |
 | `price` | e.g. `$27.00` |
+
+**The words on a wine card** (since 2026-11-28) are the ones staff learn from the wine list staff guide,
+"Talk about wine in 5 simple words": `Dry` or `Sweet` · `Light`, `Medium` or `Full` · `Zippy` (high acid;
+`Round` for a softer white) · `Smooth`, `A little grip` or `Grippy` (tannin, reds only) · `Fruity` or `Savory`
+(`Toasty` for bubbles). Leave the acid word off a red that isn't notably zippy. `research` keeps the longer note
+with the producer, place and tasting detail; `words_before` is the line the card had before.
 
 `skipped` lists Square wines that sold but have no card yet, and why.
 
@@ -53,7 +60,9 @@ node build.js            # all cards -> out/rows.json (studio_designs rows with 
 node build.js --png      # also 300 dpi PNGs in out/png
 node build.js --only dccabc123,dccdef456
 node build.js --wine --png   # wine cards -> out-wine/rows.json and out-wine/png
+node build.js --wine --pdf   # also out-wine/cards.pdf: the sheets Print Cards makes (8 to a letter page, cut marks)
 ```
+`--diag` prints each card's fitted text sizes.
 
 ## Load into the Studio
 `out/rows.json` (or `out-wine/rows.json`) is too big for one SQL statement. Push it to a throwaway branch, pull it into the
