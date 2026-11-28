@@ -103,7 +103,19 @@
       els.length = 0; els.push(...keep);
     }
 
-    const diag0 = { title: [title.size, lines(title, title.w).lines.length], sub: sub.size, line: line.size, desc: [desc.size, lines(desc, desc.w).lines.length, Math.round(desc.y + desc.h)], price: price.size, warn };
+    // wine: a longer tasting note under the five words, as many lines as fit above the rule (2026-11-28)
+    let noteDiag = null;
+    if (kind === 'wine' && c.note) {
+      const rule = els.find((e) => e.type === 'line');
+      const note = GS.mk.text({ text: c.note, x: desc.x, y: desc.y + lines(desc, desc.w - 8).height + 5, w: desc.w, size: 13, font: desc.font, weight: 400, ital: true, color: '#5B6670', lh: 1.32 });
+      const limit = (rule ? rule.y + rule.h / 2 : 200) - 6;
+      let fit = false;
+      for (const s of range(13.5, 10.5, 0.25)) { note.size = s; const L = lines(note, note.w - 8); if (L.lines.length <= 3 && note.y + L.height <= limit) { fit = true; break; } }
+      if (!fit) warn.push('note too long');
+      els.splice(els.indexOf(desc) + 1, 0, note);
+      noteDiag = [note.size, lines(note, note.w - 8).lines.length, Math.round((limit - note.y - lines(note, note.w - 8).height) * 10) / 10];
+    }
+    const diag0 = { title: [title.size, lines(title, title.w).lines.length], sub: sub.size, line: line.size, desc: [desc.size, lines(desc, desc.w).lines.length, Math.round(desc.y + desc.h)], note: noteDiag, price: price.size, warn };
     GS.shrinkCounter(d); // 3.5 × 2.5 in
     els.forEach((e) => R.syncText(e));
     if (c.design_id) d.id = c.design_id;
