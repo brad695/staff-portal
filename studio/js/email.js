@@ -204,10 +204,142 @@
     paint();
     return h('div', { class: 'em-f' }, h('span', { class: 'flabel' }, label), box);
   }
+  // ---------- the text editor: select words, then bold / italic / underline / link / list / color ----------
+  // Saves cleaned HTML to obj[key] (M.clean); older plain text in obj[plainKey] is converted the first time.
+  const SWATCHES = [['Default', ''], ['Navy', '#06273A'], ['Gold', '#E6B33C'], ['Brass', '#896D39'], ['Coral', '#EF7D62'], ['Grey', '#5E6773']];
+  function richField(obj, key, plainKey, label, o = {}) {
+    const ed = h('div', { class: 'em-rich' + (o.dark ? ' dark' : ''), contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, spellcheck: 'true' });
+    ed.innerHTML = obj[key] || M.plainToRich(obj[plainKey]) || '<p><br></p>';
+    try { document.execCommand('defaultParagraphSeparator', false, 'p'); } catch (e) { /* keep */ }
+    const commit = () => {
+      obj[key] = M.clean(ed.innerHTML);
+      if (plainKey) delete obj[plainKey];
+      changed();
+    };
+    ed.addEventListener('input', commit);
+    ed.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); addLink(); }
+    });
+    ed.addEventListener('paste', (e) => { // paste as clean text so Word / web styles don't come along
+      e.preventDefault();
+      const t = (e.clipboardData || window.clipboardData).getData('text/plain');
+      document.execCommand('insertText', false, t);
+    });
+    let saved = null;
+    const keep = () => { const sel = window.getSelection(); if (sel.rangeCount && ed.contains(sel.anchorNode)) saved = sel.getRangeAt(0).cloneRange(); };
+    const restore = () => { ed.focus(); if (saved) { const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(saved); } };
+    ed.addEventListener('keyup', keep); ed.addEventListener('mouseup', keep); ed.addEventListener('blur', keep);
+    const cmd = (c, v) => { restore(); document.execCommand(c, false, v); commit(); keep(); };
+    function addLink() {
+      keep();
+      const sel = window.getSelection();
+      const words = saved ? saved.toString() : '';
+      const cur = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
+      const a0 = cur && cur.closest && cur.closest('a');
+      linkDialog({ href: a0 ? a0.getAttribute('href') : '', words, hasWords: !!words || !!a0 }, (r) => {
+        restore();
+        if (r.remove) { if (a0) { const s2 = document.createRange(); s2.selectNodeContents(a0); const ss = window.getSelection(); ss.removeAllRanges(); ss.addRange(s2); } document.execCommand('unlink'); commit(); return; }
+        if (a0) { a0.setAttribute('href', r.href); commit(); return; }
+        if (words) document.execCommand('createLink', false, r.href);
+        else document.execCommand('insertHTML', false, `<a href="${r.href.replace(/"/g, '&quot;')}">${(r.text || r.href).replace(/[<>&]/g, '')}</a>&nbsp;`);
+        commit();
+      });
+    }
+    const tb = (lbl, title, fn, cls) => h('button', { type: 'button', class: 'em-tb' + (cls ? ' ' + cls : ''), title, 'aria-label': title, onmousedown: (e) => e.preventDefault(), onclick: fn }, lbl);
+    const colorBtn = h('button', { type: 'button', class: 'em-tb', title: 'Text color', 'aria-label': 'Text color', onmousedown: (e) => e.preventDefault(), onclick: () => {
+      const m = h('div', { class: 'em-swatches' });
+      SWATCHES.forEach(([n, c]) => m.append(h('button', { type: 'button', title: n, 'aria-label': n, style: { background: c || (o.dark ? '#C9D6DF' : '#2E3A46') }, onmousedown: (e) => e.preventDefault(), onclick: () => { GS.pop.close(); if (c) cmd('foreColor', c); else cmd('removeFormat'); } })));
+      GS.pop.open(colorBtn, m, { title: 'Text color' });
+    } }, h('span', { class: 'em-tb-color' }, 'A'));
+    const bar = h('div', { class: 'em-tbar', role: 'toolbar', 'aria-label': label + ' formatting' },
+      tb(h('b', null, 'B'), 'Bold (Ctrl+B)', () => cmd('bold')),
+      tb(h('i', null, 'I'), 'Italic (Ctrl+I)', () => cmd('italic')),
+      tb(h('u', null, 'U'), 'Underline (Ctrl+U)', () => cmd('underline')),
+      h('span', { class: 'em-tsep' }),
+      tb('🔗 Link', 'Add a link to the words you selected (Ctrl+K)', addLink, 'wide'),
+      h('span', { class: 'em-tsep' }),
+      tb('• List', 'Bulleted list', () => cmd('insertUnorderedList'), 'wide'),
+      tb('1. List', 'Numbered list', () => cmd('insertOrderedList'), 'wide'),
+      colorBtn,
+      tb('⌫', 'Clear formatting', () => cmd('removeFormat')));
+    return h('div', { class: 'em-f' }, h('span', { class: 'flabel' }, label), h('div', { class: 'em-richwrap' }, bar, ed), o.hint ? h('span', { class: 'em-hint' }, o.hint) : null);
+  }
+
+  // where a link goes: a web page, an email address, a phone number, or a PDF you upload
+  function linkDialog(cur, done) {
+    let kind = /^mailto:/i.test(cur.href) ? 'email' : /^tel:/i.test(cur.href) ? 'phone' : 'web';
+    const val = cur.href.replace(/^(mailto:|tel:)/i, '');
+    const inp = h('input', { class: 'input', type: 'text', value: val });
+    const txt = h('input', { class: 'input', type: 'text', placeholder: 'Words to show' });
+    const tabs = h('div', { class: 'chips' });
+    const extra = h('div');
+    let fileUrl = '';
+    const paint = () => {
+      tabs.innerHTML = '';
+      [['web', 'Web page'], ['pdf', 'PDF or file'], ['email', 'Email'], ['phone', 'Phone']].forEach(([k, l]) => tabs.append(h('button', { type: 'button', class: 'chip' + (kind === k ? ' on' : ''), onclick: () => { kind = k; paint(); } }, l)));
+      extra.innerHTML = '';
+      if (kind === 'pdf') {
+        const st = h('span', { class: 'em-hint' }, fileUrl ? 'Uploaded. People who click it get the file.' : 'Up to 10 MB.');
+        extra.append(h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', marginTop: '10px' } },
+          h('button', { class: 'btn sm', type: 'button', onclick: () => pickFile((u) => { fileUrl = u; inp.value = u; paint(); }) }, fileUrl ? 'Choose another file' : 'Upload a PDF'), st));
+      }
+      inp.placeholder = kind === 'email' ? 'info@greyscheese.com' : kind === 'phone' ? '901-440-4739' : kind === 'pdf' ? 'Or paste a link to a PDF' : 'https://';
+    };
+    inp.addEventListener('keydown', (e) => e.stopPropagation()); txt.addEventListener('keydown', (e) => e.stopPropagation());
+    paint();
+    GS.modal({
+      title: cur.href ? 'Edit link' : 'Add a link',
+      body: h('div', null, tabs, extra, lab('Link to', inp), cur.hasWords ? null : lab('Words to show', txt, 'Tip: select words in the text first and they become the link.')),
+      actions: (cur.href ? [{ label: 'Remove link', onClick: () => done({ remove: true }) }] : []).concat([{ label: 'Cancel' }, { label: 'Save link', kind: 'primary', onClick: () => {
+        let v = inp.value.trim();
+        if (!v) { GS.toast('Type where the link should go.', 'err'); return false; }
+        if (kind === 'email') v = 'mailto:' + v.replace(/^mailto:/i, '');
+        else if (kind === 'phone') v = 'tel:' + v.replace(/^tel:/i, '').replace(/[^\d+]/g, '');
+        else if (!/^https?:\/\//i.test(v)) v = 'https://' + v.replace(/^\/+/, '');
+        done({ href: v, text: txt.value.trim() });
+      } }]),
+    });
+  }
+
+  // a PDF (or other document) for people to download: stored in the public club-newsletter bucket under marketing/
+  const FILE_TYPES = 'application/pdf';
+  function pickFile(done) {
+    const fi = h('input', { type: 'file', accept: '.pdf,' + FILE_TYPES });
+    fi.onchange = async () => {
+      const f = fi.files && fi.files[0];
+      if (!f) return;
+      if (!/pdf$/i.test(f.type) && !/\.pdf$/i.test(f.name)) { GS.toast('Pick a PDF file.', 'err'); return; }
+      if (f.size > 10 * 1024 * 1024) { GS.toast('That PDF is over 10 MB. Shrink it first.', 'err'); return; }
+      try {
+        GS.toast('Uploading ' + f.name + '…');
+        const sb = GS.Store.sb;
+        const nice = String(f.name).replace(/\.pdf$/i, '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 50) || 'file';
+        const path = `marketing/${new Date().toISOString().slice(0, 10)}/${nice}-${Math.random().toString(36).slice(2, 7)}.pdf`;
+        const { error } = await sb.storage.from('club-newsletter').upload(path, f, { contentType: 'application/pdf', upsert: false, cacheControl: '31536000' });
+        if (error) throw new Error('Upload failed: ' + error.message);
+        done(sb.storage.from('club-newsletter').getPublicUrl(path).data.publicUrl, f.name);
+        GS.toast('PDF uploaded', 'ok');
+      } catch (e) { GS.toast(e.message || 'Upload failed', 'err'); }
+    };
+    fi.click();
+  }
+  function fileField(b) {
+    const box = h('div', { class: 'em-fileline' });
+    const paint = () => {
+      box.innerHTML = '';
+      box.append(h('span', { class: 'em-filebadge' }, b.url ? 'PDF' : '—'),
+        h('span', { class: 'em-filename' }, b.url ? decodeURIComponent(b.url.split('/').pop()) : 'No file yet'),
+        h('button', { class: 'btn sm', type: 'button', onclick: () => pickFile((u) => { b.url = u; paint(); changed(); }) }, b.url ? 'Replace' : 'Upload a PDF'));
+    };
+    paint();
+    return h('div', { class: 'em-f' }, h('span', { class: 'flabel' }, 'The file'), box, h('span', { class: 'em-hint' }, 'Or paste a link to a file below.'));
+  }
   const sec = (title, ...kids) => h('section', { class: 'em-sec' }, h('h4', null, title), ...kids);
 
   // ---------- the form ----------
-  const NAMES = { text: 'Text', products: 'Products', promo: 'Promo code', events: 'Events', photo: 'Photo', button: 'Button' };
+  const NAMES = { text: 'Text', products: 'Products', promo: 'Promo code', events: 'Events', photo: 'Photo', button: 'Button', file: 'PDF' };
   function buildForm() {
     const c = EM.cur, d = c.doc;
     d.hero = d.hero || {}; d.blocks = d.blocks || []; d.closing = d.closing || {};
@@ -220,7 +352,7 @@
     box.append(sec('Top of the email',
       field(d.hero, 'eyebrow', 'Small gold line'),
       field(d.hero, 'headline', 'Headline'),
-      field(d.hero, 'intro', 'Intro', { area: true }),
+      richField(d.hero, 'introHtml', 'intro', 'Intro', { dark: true }),
       picField(d.hero, 'img', 'Big picture'),
       h('div', { class: 'row2' }, field(d.hero, 'btnText', 'Button words', { ph: 'Leave empty for no button' }), field(d.hero, 'href', 'Button link', { ph: 'https://' })),
       field(d.hero, 'note', 'Small note under the button')));
@@ -254,7 +386,8 @@
     body);
     if (open1 === i) card.open = true;
     const F = (k, l, o) => field(b, k, l, o);
-    if (b.t === 'text') body.append(F('title', 'Heading'), F('body', 'Words', { area: true, rows: 5, hint: 'Leave a blank line for a new paragraph. **Two stars** make words bold.' }));
+    if (b.t === 'text') body.append(F('title', 'Heading'), richField(b, 'html', 'body', 'Words', { hint: 'Select words, then use the buttons above to bold them, link them (to a web page, email, phone or a PDF) or make a list.' }));
+    else if (b.t === 'file') body.append(fileField(b), F('url', 'File link', { ph: 'https://…' }), F('title', 'Title'), F('note', 'A line about it', { area: true, rows: 2 }), h('div', { class: 'row2' }, F('label', 'Button words'), F('kind', 'Badge', { ph: 'PDF' })));
     else if (b.t === 'photo') body.append(picField(b, 'img', 'Picture'), F('caption', 'Caption'), F('href', 'Link when clicked', { ph: 'Optional' }));
     else if (b.t === 'button') body.append(F('text', 'Button words'), F('href', 'Link'), alignPick(b));
     else if (b.t === 'promo') body.append(F('eyebrow', 'Small line'), F('title', 'Deal'), F('code', 'Code'), F('text', 'After the code', { hint: 'e.g. “online or at the counter through Sunday.”' }));
@@ -274,10 +407,10 @@
     const max = kind === 'products' ? 3 : 6;
     b.items.forEach((it, i) => {
       const head = h('div', { class: 'em-item-head' }, h('b', null, (kind === 'products' ? 'Item ' : 'Event ') + (i + 1)), h('div', { class: 'grow' }),
-        kind === 'products' ? h('button', { class: 'btn sm', type: 'button', onclick: () => pickCheese((c) => { Object.assign(it, c); buildForm(); changed(); }) }, 'Pick a cheese') : null,
+        kind === 'products' ? h('button', { class: 'btn sm', type: 'button', onclick: () => pickCheese((c) => { Object.assign(it, c); delete it.descHtml; buildForm(); changed(); }) }, 'Pick a cheese') : null,
         h('button', { class: 'ibtn sm', type: 'button', title: 'Remove', 'aria-label': 'Remove', html: GS.icon('trash', 16), onclick: () => { b.items.splice(i, 1); buildForm(); changed(); } }));
       const f = (k, l, o) => field(it, k, l, o);
-      if (kind === 'products') wrap.append(h('div', { class: 'em-item' }, head, picField(it, 'img', 'Picture'), f('tag', 'Small line', { ph: 'Cow · France' }), f('name', 'Name'), f('desc', 'Description', { area: true, rows: 2 }), h('div', { class: 'row2' }, f('price', 'Price', { ph: '$00/lb' }), f('href', 'Link', { ph: 'Order page' }))));
+      if (kind === 'products') wrap.append(h('div', { class: 'em-item' }, head, picField(it, 'img', 'Picture'), f('tag', 'Small line', { ph: 'Cow · France' }), f('name', 'Name'), richField(it, 'descHtml', 'desc', 'Description'), h('div', { class: 'row2' }, f('price', 'Price', { ph: '$00/lb' }), f('href', 'Link', { ph: 'Order page' }))));
       else wrap.append(h('div', { class: 'em-item' }, head, h('div', { class: 'row2' }, f('date', 'Date', { type: 'date' }), f('title', 'Name')), f('line', 'Details', { ph: 'Memphis · 6:30 PM' }), f('href', 'Ticket link', { ph: 'Tickets page' })));
     });
     if (b.items.length < max) wrap.append(h('button', { class: 'btn sm', type: 'button', onclick: () => { b.items.push(kind === 'products' ? { tag: '', name: '', desc: '', price: '', href: M.LINKS.ORDER } : { date: '', title: '', line: '', href: M.LINKS.TICKETS }); open1 = EM.cur.doc.blocks.indexOf(b); buildForm(); changed(); } }, GS.iconEl('plus', 16), kind === 'products' ? 'Add an item' : 'Add an event'));
