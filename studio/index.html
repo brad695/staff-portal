@@ -436,6 +436,10 @@ textarea.ta{position:absolute;border:0;outline:none;resize:none;overflow:hidden;
 .em-cheeses button{display:flex;flex-direction:column;align-items:flex-start;border:0;background:none;border-radius:8px;padding:8px 10px;text-align:left}
 .em-cheeses button:hover{background:var(--soft)}
 .em-cheeses .muted{font-size:12px}
+.em-send h4{margin:6px 0 4px;font:800 16px/1.2 var(--display);color:var(--navy)}
+.em-send p{margin:0 0 10px;font-size:13.5px}
+.em-send-row{display:flex;gap:8px;margin-bottom:18px}
+.em-send-row .input{flex:1}
 @media (max-width:860px){.em-body{flex-direction:column}.em-form{width:auto;flex:1;border-right:0;border-bottom:1px solid var(--line)}.em-stage{flex:1}}
 </style>
 <script>/* STAGING-ICON: on a staging host the browser tab shows the sheep (favicon-sheep.ico); the live site keeps its own icon */(function(){if(location.hostname.indexOf("staging")<0)return;var l=document.querySelectorAll('link[rel~="icon"]');if(!l.length){var n=document.createElement("link");n.rel="icon";document.head.appendChild(n);l=[n];}for(var i=0;i<l.length;i++){l[i].href="/favicon-sheep.ico";l[i].removeAttribute("type");l[i].removeAttribute("sizes");}})();</script>
@@ -510,7 +514,8 @@ textarea.ta{position:absolute;border:0;outline:none;resize:none;overflow:hidden;
       <div class="grow"></div>
       <div id="em-status" class="status"></div>
       <button class="btn ghost-light sm" id="em-copy" title="Copy the finished email's HTML"></button>
-      <button class="btn gold" id="em-download"></button>
+      <button class="btn ghost-light sm" id="em-download" title="Download the email as an .html file"></button>
+      <button class="btn gold" id="em-send" title="Send a test, then send it to your list from Email Campaigns"></button>
     </header>
     <div class="em-body">
       <aside class="em-form" id="em-form" aria-label="Email words and pictures"></aside>

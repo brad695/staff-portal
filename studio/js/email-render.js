@@ -7,9 +7,10 @@
    the light footer with both shops. Marketing adds: hero button, product picks, promo code box, events, and a
    CAN-SPAM footer (unsubscribe + preferences + mailing address).
 
-   An email is saved as a studio_designs row with kind 'email' (no new table): pages[0] = { email: doc, html }.
-   html is the finished email with merge tags left in, so whatever sends it later only fills the tags:
-     {{first_name}}  {{unsubscribe_url}}  {{preferences_url}}  {{view_in_browser_url}}
+   An email is saved as a studio_designs row with kind 'email': pages[0] = { email: doc, html }. Each save also
+   copies it into em_templates (manager → Email Campaigns), so a campaign can pick it and send-campaign-batch mails
+   it through SendGrid to the em_contacts list. html keeps the two tags that sender fills for each person:
+     {{UNSUBSCRIBE_URL}}  {{POSTAL_ADDRESS}}
    Email-safe: tables + inline styles, 600 px, one column under 620 px, Outlook (mso) wrappers. Pictures must be
    public https URLs (Studio uploads, the GREYS photos on this site, or a Studio design saved as a picture). */
 (function () {
@@ -24,13 +25,14 @@
   const LOGO_INK = 'https://cheeseclub.greyscheese.com/email-logo-ink.png'; // 900x276, navy on the footer colour
   const WEB = 'https://www.greyscheese.com', ORDER = 'https://orderonline.greyscheese.com/', TICKETS = 'https://tickets.greyscheese.com/';
   M.LINKS = { WEB, ORDER, TICKETS };
+  // the mailing address CAN-SPAM wants is written out (the sender's {{POSTAL_ADDRESS}} secret may be empty)
+  const POSTAL = '709 S Mendenhall Rd, Memphis, TN 38117';
   const NAV = [['Order &amp; Shop', ORDER], ['Book &amp; Reserve', TICKETS], ['Info &amp; FAQ', WEB + '/faq']];
   const SHOPS = [
     ['MEMPHIS', '709 S Mendenhall Rd', 'Memphis, TN 38117', '901-440-GREY (4739)', '+19014404739'],
     ['NASHVILLE', '4101 Charlotte Ave Ste D130', 'Nashville, TN 37209', '615-900-GREY (4739)', '+16159004739'],
   ];
   const SOCIAL = [['Instagram', 'https://www.instagram.com/greysfinecheeses/'], ['Facebook', 'https://www.facebook.com/901cheese/']];
-  M.TAGS = ['{{first_name}}', '{{unsubscribe_url}}', '{{preferences_url}}', '{{view_in_browser_url}}'];
 
   const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   // plain text → HTML: blank line = new paragraph, line break kept, **bold**, curly apostrophes
@@ -139,8 +141,7 @@ ${pre}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${INK}" style="background:${INK}"><tr><td align="center" style="padding:0">
 <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;margin:0 auto">
-<tr><td class="px" align="right" style="padding:12px 24px 0;font-family:${FB};font-size:12px;line-height:1.4;color:${DIM}"><a href="{{view_in_browser_url}}" target="_blank" style="color:${DIM};text-decoration:underline">View in your browser</a></td></tr>
-${navy('18px 24px 22px', `<a href="${WEB}" target="_blank" style="text-decoration:none"><img class="logo" src="${LOGO}" width="300" height="92" alt="GREYS Fine Cheeses" style="display:block;width:300px;max-width:100%;height:auto;border:0;font-family:Arial,Helvetica,sans-serif;font-size:26px;line-height:1.2;font-weight:800;color:${PAPER}"></a>`)}
+${navy('26px 24px 22px', `<a href="${WEB}" target="_blank" style="text-decoration:none"><img class="logo" src="${LOGO}" width="300" height="92" alt="GREYS Fine Cheeses" style="display:block;width:300px;max-width:100%;height:auto;border:0;font-family:Arial,Helvetica,sans-serif;font-size:26px;line-height:1.2;font-weight:800;color:${PAPER}"></a>`)}
 ${navy('0 24px', tbl(`<tr>${navCells}</tr>`, ` style="border-top:1px solid ${PAPER};border-bottom:1px solid ${PAPER}"`))}
 ${navy('34px 24px 24px', eyebrow(hero.eyebrow, GOLD, 12.5) +
   (hero.headline ? `<h1 class="h1" style="margin:12px 0 0;font-family:${FH};font-size:50px;line-height:1;font-weight:700;letter-spacing:.01em;text-transform:uppercase;color:${PAPER}">${nice(hero.headline)}</h1>` : '') +
@@ -160,8 +161,8 @@ ${close.img || close.signoff ? navy('6px 24px 40px', (close.img ? framed(close.i
 ${tbl('<tr>' + SHOPS.map(([n, a, c, ph, tel]) => `<td class="col" width="50%" valign="top" style="padding:0 16px 16px 0;font-family:${FB};font-size:13px;line-height:1.6;color:${INK}"><div style="font-weight:800;letter-spacing:.08em">${n}</div>${a}<br>${c}<br><a href="tel:${tel}" style="color:${INK};text-decoration:none">${ph}</a></td>`).join('') + '</tr>', ' style="margin-top:20px"')}
 ${tbl(`<tr><td style="padding:14px 0 0;border-top:1px solid ${LINE};font-family:${FB};font-size:12px;line-height:1.7;color:${SUB}">
 ${SOCIAL.concat([['Classes &amp; events', TICKETS]]).map(([t, u]) => `<a href="${u}" target="_blank" style="color:${INK};font-weight:800;text-decoration:underline">${t}</a>`).join(' &nbsp;&middot;&nbsp; ')}<br>
-You&rsquo;re getting this because you signed up for GREYS emails or shopped with us. <a href="{{preferences_url}}" target="_blank" style="color:${SUB};text-decoration:underline">Email preferences</a> &nbsp;&middot;&nbsp; <a href="{{unsubscribe_url}}" target="_blank" style="color:${SUB};text-decoration:underline">Unsubscribe</a><br>
-GREYS Fine Cheeses &middot; 709 S Mendenhall Rd, Memphis, TN 38117<br>
+You&rsquo;re getting this because you signed up for GREYS emails or shopped with us. <a href="{{UNSUBSCRIBE_URL}}" target="_blank" style="color:${SUB};text-decoration:underline">Unsubscribe</a><br>
+GREYS Fine Cheeses &middot; ${POSTAL}<br>
 &copy; ${new Date().getFullYear()} GREYS Fine Cheeses
 </td></tr>`)}
 </td></tr>
@@ -169,7 +170,7 @@ GREYS Fine Cheeses &middot; 709 S Mendenhall Rd, Memphis, TN 38117<br>
 <!--[if mso]></td></tr></table><![endif]-->
 </td></tr></table>
 </body></html>`;
-    if (opts.sample) html = html.replace(/\{\{first_name\}\}/g, 'Sam').replace(/\{\{(unsubscribe_url|preferences_url|view_in_browser_url)\}\}/g, '#');
+    if (opts.sample) html = html.replace(/\{\{UNSUBSCRIBE_URL\}\}/g, '#');
     return html;
   };
 
@@ -182,7 +183,7 @@ GREYS Fine Cheeses &middot; 709 S Mendenhall Rd, Memphis, TN 38117<br>
       doc: {
         subject: 'Holiday boards, gift boxes & a little something for you',
         preheader: 'Order holiday boards by Dec 20, plus 10% off gift boxes this week only.',
-        hero: { eyebrow: 'The holidays at GREYS', headline: 'Boards built for the table you\'re setting', intro: 'Hi {{first_name}}, our cheesemongers are cutting to order all month. Tell us how many you\'re feeding and we\'ll do the rest.', img: ph('board.jpg'), btnText: 'Order a board', href: ORDER, note: 'Order by Friday, Dec 20 for pickup before Christmas in Memphis or Nashville.' },
+        hero: { eyebrow: 'The holidays at GREYS', headline: 'Boards built for the table you\'re setting', intro: 'Our cheesemongers are cutting to order all month. Tell us how many you\'re feeding and we\'ll do the rest.', img: ph('board.jpg'), btnText: 'Order a board', href: ORDER, note: 'Order by Friday, Dec 20 for pickup before Christmas in Memphis or Nashville.' },
         blocks: [
           { t: 'products', title: 'Cheesemonger picks for December', intro: 'Three wheels we can\'t stop tasting. Ask for a sample at the counter.', items: [
             { img: ph('slate.jpg'), tag: 'Cow · France', name: 'Beaufort d\'Été', desc: 'The prince of Alpine cheeses. Summer milk makes it fruity, floral and nutty.', price: '$38/lb', href: ORDER },
@@ -203,7 +204,7 @@ GREYS Fine Cheeses &middot; 709 S Mendenhall Rd, Memphis, TN 38117<br>
       doc: {
         subject: 'What\'s new at GREYS',
         preheader: 'New cheeses on the counter, and what we\'re pouring this month.',
-        hero: { eyebrow: 'News from the counter', headline: 'Fresh wheels just landed', intro: 'Hi {{first_name}}, here\'s what\'s new at GREYS this month.', img: ph('spread.jpg'), btnText: '', href: ORDER, note: '' },
+        hero: { eyebrow: 'News from the counter', headline: 'Fresh wheels just landed', intro: 'Here\'s what\'s new at GREYS this month.', img: ph('spread.jpg'), btnText: '', href: ORDER, note: '' },
         blocks: [
           { t: 'text', title: 'New on the counter', body: 'Tell your customers about the newest cheeses, where they come from and how they taste.\n\nKeep it short and friendly. Two or three lines is plenty.' },
           { t: 'photo', img: ph('shop.jpg'), caption: 'Our Nashville shop on Charlotte Ave.' },
