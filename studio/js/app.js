@@ -45,15 +45,16 @@
     const note = $('#designs-note');
     note.textContent = S.slow ? 'Can’t reach saved designs yet. Showing what’s loaded.' : S.dbError ? 'Saved designs couldn’t load. Reload to try again.' : S.mode === 'local' ? 'Kept in this browser. Open on claude.ai to save to the cloud.' : '';
     if (!S.designsLoaded) { for (let i = 0; i < 4; i++) g.append(h('div', { class: 'skel' })); return; }
-    if (!S.designs.length) { renderFilter({ cards: 0, wine: 0 }, 0); g.append(h('div', { class: 'empty' }, h('b', null, 'No designs yet. '), 'Pick a size above or start from a GREYS template below.')); return; }
+    const all = S.designs.filter((d) => d.kind !== 'email'); // marketing emails have their own row (email.js)
+    if (!all.length) { renderFilter({ cards: 0, wine: 0 }, 0); g.append(h('div', { class: 'empty' }, h('b', null, 'No designs yet. '), 'Pick a size above or start from a GREYS template below.')); return; }
     // filter chips (only once there are cheese or wine cards to split out) + search
     const n = { cards: 0, wine: 0 };
-    S.designs.forEach((d) => { if (d.kind === CARD_KINDS.cards) n.cards++; else if (d.kind === CARD_KINDS.wine) n.wine++; });
+    all.forEach((d) => { if (d.kind === CARD_KINDS.cards) n.cards++; else if (d.kind === CARD_KINDS.wine) n.wine++; });
     const isCard = (d) => d.kind === CARD_KINDS.cards || d.kind === CARD_KINDS.wine;
     if (homeFilter !== 'all' && !(CARD_KINDS[homeFilter] ? n[homeFilter] : n.cards + n.wine)) homeFilter = 'all';
-    renderFilter(n, S.designs.length - n.cards - n.wine);
+    renderFilter(n, all.length - n.cards - n.wine);
     const q = fold($('#designs-q').value);
-    let list = S.designs;
+    let list = all;
     if (CARD_KINDS[homeFilter]) list = list.filter((d) => d.kind === CARD_KINDS[homeFilter]).slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
     else if (homeFilter === 'other') list = list.filter((d) => !isCard(d));
     if (q) list = list.filter((d) => fold(d.name).includes(q));
@@ -141,6 +142,7 @@
     try {
       const d = await GS.Store.getDesign(id);
       if (!d) throw new Error('missing');
+      if (GS.EM && GS.EM.isEmail(d)) { editor.hidden = true; GS.EM.open(d); return; } // a marketing email opens in the email editor
       openDesign(d);
     } catch (e) {
       GS.toast('That design couldn’t be opened.', 'err');
@@ -172,10 +174,13 @@
     const m = /^#d-([a-z0-9]+)$/i.exec(location.hash);
     if (m) {
       if (E.design && E.design.id === m[1]) return;
+      if (GS.EM && GS.EM.cur && GS.EM.cur.id === m[1]) return;
       await GS.Store.ready;
+      if (GS.EM && GS.EM.isOpen()) await GS.EM.close();
       if (E.design) await E.close();
       UI.openById(m[1]);
     } else if (inEditor()) UI.goHome();
+    else if (GS.EM && GS.EM.isOpen()) GS.EM.close();
   }
   window.addEventListener('hashchange', route);
 

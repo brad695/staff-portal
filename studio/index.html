@@ -392,6 +392,51 @@ textarea.ta{position:absolute;border:0;outline:none;resize:none;overflow:hidden;
 .gate-back:hover{text-decoration:underline}
 #home .topbar>a.ibtn{margin-left:-6px}
 @media (max-width:759px){#ed-share{padding:0 10px}#ed-share .lbl{display:none}}
+
+/* marketing emails (email.js): home row + editor (form on the left, the live email on the right) */
+.card .pill.gold{background:var(--gold);color:var(--navy)}
+.em-th{background:var(--navy)}
+.thumb .em-thumb{max-width:100%;max-height:100%;width:100%;height:100%;object-fit:cover;object-position:top;box-shadow:none}
+.em-mini{position:absolute;left:0;top:0;width:600px;height:600px;border:0;transform-origin:0 0;pointer-events:none;background:var(--navy)}
+.em-body{flex:1;display:flex;min-height:0}
+.em-form{width:420px;flex:none;background:#fff;border-right:1px solid var(--line);overflow-y:auto;padding:6px 18px 30px;-webkit-overflow-scrolling:touch}
+.em-sec{padding:14px 0 16px;border-bottom:1px solid var(--line)}
+.em-sec h4{margin:4px 0 2px;font:800 17px/1.2 var(--display);color:var(--navy)}
+.em-f{display:block}
+.em-hint{display:block;font-size:12px;color:var(--sub);margin-top:5px;line-height:1.4}
+.em-pic{display:flex;gap:12px;align-items:center}
+.em-pic img,.em-pic-empty{width:120px;height:72px;flex:none;border-radius:8px;object-fit:cover;background:var(--soft);border:1px solid var(--line)}
+.em-pic-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--sub);font-size:11.5px}
+.em-pic-btns{display:flex;gap:6px;flex-wrap:wrap}
+.em-blocks{display:flex;flex-direction:column;gap:8px;margin:10px 0 12px}
+.em-block{border:1px solid var(--line);border-radius:10px;background:#fff}
+.em-block[open]{border-color:#C9D2DA;box-shadow:var(--shadow)}
+.em-block summary{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 12px;cursor:pointer;list-style:none}
+.em-block summary::-webkit-details-marker{display:none}
+.em-btype{flex:none;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;background:#FDF3D9;color:#7A5410;padding:2px 8px;border-radius:999px}
+.em-btitle{flex:1;min-width:0;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.em-bact{display:flex;gap:0;flex:none}
+.em-bact .ibtn{font-weight:800}
+.em-bbody{padding:0 12px 14px}
+.em-items{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.em-item{border:1px dashed #CBD3DA;border-radius:10px;padding:4px 12px 12px}
+.em-item-head{display:flex;align-items:center;gap:6px;padding-top:8px}
+.em-stage{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;background:var(--canvas);overflow:hidden}
+.em-tog{display:flex;gap:6px;padding:12px}
+#em-frame{flex:1;width:640px;max-width:calc(100% - 24px);border:0;border-radius:10px 10px 0 0;background:var(--navy);box-shadow:var(--shadow);transition:width .2s}
+.em-pickp{margin-top:12px;max-height:60vh;overflow-y:auto}
+.em-pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.em-ptile{display:flex;flex-direction:column;gap:4px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:6px;text-align:left;font-size:12px;font-weight:700;color:var(--ink)}
+.em-ptile:hover{border-color:var(--navy)}
+.em-ptile img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px;background:var(--soft)}
+.em-ptile span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.em-up{align-items:center;justify-content:center;min-height:120px;color:var(--sub)}
+.em-pickc{display:flex;flex-direction:column;gap:10px}
+.em-cheeses{max-height:55vh;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
+.em-cheeses button{display:flex;flex-direction:column;align-items:flex-start;border:0;background:none;border-radius:8px;padding:8px 10px;text-align:left}
+.em-cheeses button:hover{background:var(--soft)}
+.em-cheeses .muted{font-size:12px}
+@media (max-width:860px){.em-body{flex-direction:column}.em-form{width:auto;flex:1;border-right:0;border-bottom:1px solid var(--line)}.em-stage{flex:1}}
 </style>
 <script>/* STAGING-ICON: on a staging host the browser tab shows the sheep (favicon-sheep.ico); the live site keeps its own icon */(function(){if(location.hostname.indexOf("staging")<0)return;var l=document.querySelectorAll('link[rel~="icon"]');if(!l.length){var n=document.createElement("link");n.rel="icon";document.head.appendChild(n);l=[n];}for(var i=0;i<l.length;i++){l[i].href="/favicon-sheep.ico";l[i].removeAttribute("type");l[i].removeAttribute("sizes");}})();</script>
 </head>
@@ -407,12 +452,16 @@ textarea.ta{position:absolute;border:0;outline:none;resize:none;overflow:hidden;
     <main class="home-main">
       <section class="hero">
         <h1>What are we <em>making</em> today?</h1>
-        <p>Posts, flyers, cheese cards and menus in GREYS colors and fonts. Pick a size or start from a template.</p>
+        <p>Posts, flyers, cheese cards, menus and marketing emails in GREYS colors and fonts. Pick a size or start from a template.</p>
         <div class="size-row" id="size-row"></div>
       </section>
       <section class="home-sec">
         <div class="sec-head"><h2>Your designs</h2><span class="muted" id="designs-note"></span><div class="grow"></div><div class="chips" id="designs-filter"></div><input type="search" id="designs-q" class="dsearch" placeholder="Search designs" aria-label="Search your designs" autocomplete="off"></div>
         <div class="grid" id="home-designs"></div>
+      </section>
+      <section class="home-sec">
+        <div class="sec-head"><h2>Marketing emails</h2><span class="muted">Pick a template, then fill in the words and pictures</span></div>
+        <div class="grid" id="home-emails"></div>
       </section>
       <section class="home-sec" style="padding-bottom:40px">
         <div class="sec-head"><h2>GREYS templates</h2><span class="muted">Every photo and word can be swapped</span></div>
@@ -452,6 +501,25 @@ textarea.ta{position:absolute;border:0;outline:none;resize:none;overflow:hidden;
       </div>
     </div>
   </section>
+
+  <section id="email-ed" class="view" hidden aria-label="Email editor">
+    <header class="topbar">
+      <button class="ibtn light" id="em-back" aria-label="Back to home" title="Back to home"></button>
+      <div class="brand sm"><span class="wm">GREYS</span></div>
+      <input id="em-name" class="name-input" aria-label="Email name" maxlength="80">
+      <div class="grow"></div>
+      <div id="em-status" class="status"></div>
+      <button class="btn ghost-light sm" id="em-copy" title="Copy the finished email's HTML"></button>
+      <button class="btn gold" id="em-download"></button>
+    </header>
+    <div class="em-body">
+      <aside class="em-form" id="em-form" aria-label="Email words and pictures"></aside>
+      <div class="em-stage">
+        <div class="em-tog" role="group" aria-label="Preview width"><button class="chip on" data-w="640px">Desktop</button><button class="chip" data-w="390px">Phone</button></div>
+        <iframe id="em-frame" title="Email preview" sandbox="allow-same-origin allow-popups"></iframe>
+      </div>
+    </div>
+  </section>
 </div>
 <div id="gate" class="gate" role="dialog" aria-modal="true" aria-label="Sign in">
   <div class="gate-card">
@@ -483,7 +551,9 @@ textarea.ta{position:absolute;border:0;outline:none;resize:none;overflow:hidden;
 <script src="js/editor.js"></script>
 <script src="js/toolbar.js"></script>
 <script src="js/panels.js"></script>
+<script src="js/email-render.js"></script>
 <script src="js/app.js"></script>
+<script src="js/email.js"></script>
 <script src="js/tools.js"></script>
 <script src="js/bgremove.js"></script>
 <script src="js/portal.js"></script>
