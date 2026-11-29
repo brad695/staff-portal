@@ -1,7 +1,9 @@
 /* GREYS Studio — marketing emails: the home screen's "Marketing emails" row and the email editor.
    Left: the words and pictures (subject, top of the email, blocks you can add / move / remove, sign-off).
    Right: the real email, live, at desktop or phone width. Saves itself like a design (studio_designs, kind 'email',
-   pages[0] = { email: doc, html }), so later the marketing sender can list Studio emails and send one.
+   pages[0] = { email: doc, html, emTemplateId }). Every save also copies the finished email into em_templates, so it
+   shows up as a template in the manager's Email Campaigns, which sends it to the email list (send-campaign-batch,
+   SendGrid). The Send button here sends a test and opens Email Campaigns.
    Drawing lives in email-render.js (GS.EMAIL). */
 (function () {
   const GS = window.GS, h = GS.h, $ = GS.$, M = GS.EMAIL;
@@ -42,7 +44,7 @@
   function menu(anchor, d) {
     const m = h('div', { class: 'menu' },
       h('button', { onclick: () => { GS.pop.close(); GS.UI.openById(d.id); } }, GS.iconEl('edit', 18), 'Open'),
-      h('button', { onclick: async () => { GS.pop.close(); const full = await GS.Store.getDesign(d.id); if (!full) return; const copy = Object.assign(full, { id: GS.uid('d'), name: (d.name || 'Email') + ' copy', createdAt: Date.now() }); await GS.Store.saveDesign(copy, d.thumb).catch((e) => GS.toast(e.message || 'Could not duplicate', 'err')); GS.toast('Made a copy', 'ok'); } }, GS.iconEl('copy', 18), 'Make a copy'),
+      h('button', { onclick: async () => { GS.pop.close(); const full = await GS.Store.getDesign(d.id); if (!full) return; const copy = Object.assign(full, { id: GS.uid('d'), name: (d.name || 'Email') + ' copy', createdAt: Date.now() }); if (copy.pages && copy.pages[0]) delete copy.pages[0].emTemplateId; /* the copy gets its own Email Campaigns template */ await GS.Store.saveDesign(copy, d.thumb).catch((e) => GS.toast(e.message || 'Could not duplicate', 'err')); GS.toast('Made a copy', 'ok'); } }, GS.iconEl('copy', 18), 'Make a copy'),
       h('hr'),
       h('button', { style: { color: 'var(--danger)' }, onclick: async () => { GS.pop.close(); if (await GS.confirmModal('Delete “' + (d.name || 'Untitled email') + '”? This can’t be undone.', 'Delete', true)) GS.Store.deleteDesign(d.id).catch(() => GS.toast('Could not delete it', 'err')); } }, GS.iconEl('trash', 18), 'Delete'));
     GS.pop.open(anchor, m, { alignRight: true });
@@ -60,7 +62,7 @@
   EM.open = (d) => open(d, false);
   function open(d, isNew) {
     const page = (d.pages && d.pages[0]) || {};
-    EM.cur = { id: d.id, name: d.name || 'Untitled email', createdAt: d.createdAt || Date.now(), doc: page.email || M.resolve(M.TEMPLATES[0].doc) };
+    EM.cur = { id: d.id, name: d.name || 'Untitled email', createdAt: d.createdAt || Date.now(), doc: page.email || M.resolve(M.TEMPLATES[0].doc), emId: isNew ? null : page.emTemplateId || null };
     home.hidden = true; $('#editor').hidden = true; view.hidden = false;
     GS.pop.close();
     $('#em-name').value = EM.cur.name;
@@ -69,7 +71,7 @@
     draw();
     const tag = 'd-' + d.id;
     if (location.hash.slice(1) !== tag) { try { history.replaceState(null, '', '#' + tag); } catch (e) { /* keep */ } }
-    if (isNew) { dirty = true; saveNow(); }
+    if (isNew || !EM.cur.emId) { dirty = true; saveNow(); } // a new email, or one not yet in Email Campaigns, saves (and copies over) right away
   }
   EM.close = async function () {
     if (dirty) await saveNow();
@@ -105,12 +107,32 @@
     const html = M.render(c.doc);
     saving = (async () => {
       const thumb = await makeThumb(c.doc);
-      await GS.Store.saveDesign({ id: c.id, name: c.name, w: 600, h: 1600, unit: 'px', kind: KIND, createdAt: c.createdAt, pages: [{ email: c.doc, html, els: [] }] }, thumb);
+      await syncTemplate(c, html);
+      await GS.Store.saveDesign({ id: c.id, name: c.name, w: 600, h: 1600, unit: 'px', kind: KIND, createdAt: c.createdAt, pages: [{ email: c.doc, html, emTemplateId: c.emId, els: [] }] }, thumb);
     })();
     try { await saving; setStatus(dirty ? 'dirty' : 'saved'); }
     catch (e) { dirty = true; setStatus('error'); GS.toast(e.message || 'Could not save the email', 'err'); }
     saving = null;
   }
+  // the same email as a template in Email Campaigns (em_templates); design.studio marks it as made here
+  let syncWarned = false;
+  async function syncTemplate(c, html) {
+    const sb = GS.Store.sb;
+    if (!sb) return;
+    const row = { name: c.name, subject: c.doc.subject || '', preheader: c.doc.preheader || '', html, design: { studio: c.id }, updated_at: new Date().toISOString() };
+    try {
+      let id = null;
+      if (c.emId) { const { data, error } = await sb.from('em_templates').update(row).eq('id', c.emId).select('id'); if (error) throw error; id = data && data[0] && data[0].id; }
+      if (!id) { const { data, error } = await sb.from('em_templates').insert(row).select('id').single(); if (error) throw error; id = data.id; }
+      c.emId = id;
+      syncWarned = false;
+    } catch (e) {
+      console.warn('em_templates', e);
+      if (!syncWarned) { syncWarned = true; GS.toast('Saved in Studio, but it couldn’t reach Email Campaigns yet. It will try again on the next change.', 'err'); }
+    }
+  }
+  EM.flush = () => saveNow();
+
   window.addEventListener('beforeunload', (e) => { if (EM.isOpen() && dirty) { saveNow(); e.preventDefault(); e.returnValue = ''; } });
 
   // a small picture of the top of the email for the home screen: navy, GREYS, the eyebrow + headline, the hero photo
@@ -198,7 +220,7 @@
     box.append(sec('Top of the email',
       field(d.hero, 'eyebrow', 'Small gold line'),
       field(d.hero, 'headline', 'Headline'),
-      field(d.hero, 'intro', 'Intro', { area: true, hint: 'Type {{first_name}} to greet each person by name.' }),
+      field(d.hero, 'intro', 'Intro', { area: true }),
       picField(d.hero, 'img', 'Big picture'),
       h('div', { class: 'row2' }, field(d.hero, 'btnText', 'Button words', { ph: 'Leave empty for no button' }), field(d.hero, 'href', 'Button link', { ph: 'https://' })),
       field(d.hero, 'note', 'Small note under the button')));
@@ -363,10 +385,54 @@
     try { await navigator.clipboard.writeText(M.render(EM.cur.doc)); GS.toast('Email HTML copied', 'ok'); }
     catch (e) { GS.toast('Couldn’t copy. Use Download instead.', 'err'); }
   };
-  $('#em-download').innerHTML = GS.icon('download', 18) + '<span class="lbl">Download</span>';
+  $('#em-download').innerHTML = GS.icon('download', 16) + '<span>Download</span>';
+  $('#em-send').innerHTML = '<span>Send</span>';
+  $('#em-send').onclick = () => sendPanel();
   $('#em-download').onclick = () => {
     if (!EM.cur) return;
     const blob = new Blob([M.render(EM.cur.doc)], { type: 'text/html' });
     GS.X.save((String(EM.cur.name).replace(/[\\/:*?"<>|#%]+/g, '').trim() || 'GREYS email') + '.html', blob);
   };
+
+  // ---------- send: a test to yourself, then Email Campaigns sends it to the list ----------
+  const TEST_KEY = 'gs_email_test_to';
+  async function sendPanel() {
+    if (!EM.cur) return;
+    await saveNow();
+    let to = '';
+    try { to = localStorage.getItem(TEST_KEY) || ''; } catch (e) { /* keep */ }
+    const inp = h('input', { class: 'input', type: 'email', placeholder: 'you@greyscheese.com', value: to, autocomplete: 'email' });
+    inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') test(); });
+    const go = h('button', { class: 'btn primary', type: 'button', onclick: () => test() }, 'Send test');
+    async function test() {
+      const addr = inp.value.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr)) { GS.toast('Type the email address to send the test to.', 'err'); return; }
+      try { localStorage.setItem(TEST_KEY, addr); } catch (e) { /* keep */ }
+      go.disabled = true; go.textContent = 'Sending…';
+      try {
+        const r = await fetch(GS.Store.SB_URL + '/functions/v1/send-campaign-batch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: GS.Store.SB_KEY, Authorization: 'Bearer ' + (await GS.Store.auth.token()) },
+          body: JSON.stringify({ test_to: addr, html: M.render(EM.cur.doc), subject: EM.cur.doc.subject || EM.cur.name }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || d.error) throw new Error(d.error || 'The test didn’t send (' + r.status + ').');
+        GS.toast('Test sent to ' + addr, 'ok');
+      } catch (e) { GS.toast(e.message || 'The test didn’t send', 'err'); }
+      go.disabled = false; go.textContent = 'Send test';
+    }
+    const ready = !!EM.cur.emId;
+    GS.modal({
+      title: 'Send this email',
+      body: h('div', { class: 'em-send' },
+        h('h4', null, '1. Send yourself a test'),
+        h('p', { class: 'muted' }, 'It arrives with “[TEST]” in front of the subject, exactly as customers will see it.'),
+        h('div', { class: 'em-send-row' }, inp, go),
+        h('h4', null, '2. Send it to your list'),
+        h('p', { class: 'muted' }, ready
+          ? 'This email is saved as a template in Email Campaigns, named “' + EM.cur.name + '”. Start a campaign there, pick it, choose who gets it and press Send.'
+          : 'This email hasn’t reached Email Campaigns yet. Make a small change so it saves again, then try here.')),
+      actions: [{ label: 'Close' }, { label: 'Open Email Campaigns', kind: 'gold', onClick: () => { if (!ready) return false; window.open('/manager.html#campaigns', '_blank'); } }],
+    });
+  }
 })();

@@ -15403,7 +15403,7 @@ window.EMC_STARTERS = [{"name": "Cheeseboard promo — A (story, BOARD10)", "sub
       w.push('No {{UNSUBSCRIBE_URL}} — Gmail and Outlook will punish you for this. Add it to the footer.');
     const rel = (html.match(/<img[^>]+src=["'](?!https?:|data:|cid:)[^"']+["']/gi) || []).length;
     if (rel) w.push(rel + ' image' + (rel > 1 ? 's use' : ' uses') + ' a relative path. Email clients cannot load those — upload them somewhere public and use the full https:// URL.');
-    if (!/\{\{POSTAL_ADDRESS\}\}/.test(html))
+    if (!/\{\{POSTAL_ADDRESS\}\}/.test(html) && !/709 S Mendenhall/.test(html))
       w.push('No {{POSTAL_ADDRESS}} — CAN-SPAM wants a physical mailing address in the footer.');
     return w;
   }
@@ -15419,7 +15419,7 @@ window.EMC_STARTERS = [{"name": "Cheeseboard promo — A (story, BOARD10)", "sub
         <div>
           <div class="emc-tname">${esc2(t.name)}</div>
           <div class="emc-tsub">${esc2(t.subject || 'No subject yet')}</div>
-          <div class="emc-tmeta">${t.design ? 'Visual editor' : 'HTML code'}${t.updated_at ? ', edited ' + esc2(day(t.updated_at)) : ''}</div>
+          <div class="emc-tmeta">${t.design && t.design.studio ? 'GREYS Studio' : t.design ? 'Visual editor' : 'HTML code'}${t.updated_at ? ', edited ' + esc2(day(t.updated_at)) : ''}</div>
         </div>
         <div class="emc-tact">
           <button type="button" class="btn btn-ghost btn-sm" data-edit="${esc2(t.id)}">Edit</button>
@@ -15453,6 +15453,8 @@ window.EMC_STARTERS = [{"name": "Cheeseboard promo — A (story, BOARD10)", "sub
   }
   function editTemplate(t){
     if (!t) return;
+    // made in GREYS Studio (studio/js/email.js keeps this row in step with the Studio email): edit it there
+    if (t.design && t.design.studio) { window.open('/studio/#d-' + encodeURIComponent(t.design.studio), '_blank'); return; }
     if (t.design && window.EmailBuilder) return openBuilder(t);
     editTpl = { ...t };
     render();
@@ -15460,7 +15462,7 @@ window.EMC_STARTERS = [{"name": "Cheeseboard promo — A (story, BOARD10)", "sub
   async function dupTemplate(t){
     if (!t) return;
     const { error } = await sb.from('em_templates').insert({
-      name: t.name + ' (copy)', subject: t.subject || '', html: t.html || '', design: t.design || null,
+      name: t.name + ' (copy)', subject: t.subject || '', html: t.html || '', design: (t.design && t.design.studio) ? null : (t.design || null),
       preheader: t.preheader || '', updated_at: new Date().toISOString() });
     if (error) return toast(dbErr(error), true);
     toast('Copied "' + t.name + '".');
