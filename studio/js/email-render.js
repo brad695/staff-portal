@@ -40,6 +40,56 @@
   const url = (u, fb) => { const v = String(u || '').trim(); return /^(https?:|mailto:|tel:|\{\{)/i.test(v) ? v : v ? 'https://' + v.replace(/^\/+/, '') : (fb || WEB); };
   const paras = (s, style) => String(s || '').trim().split(/\n\s*\n/).filter(Boolean).map((p) => `<p style="${style}">${nice(p).replace(/\n/g, '<br>')}</p>`).join('');
 
+  // ---------- rich text (the Studio's text editor): only p / br / b / i / u / a / ul / ol / li / colored span survive ----------
+  const SAFE_HREF = /^(https?:|mailto:|tel:)/i;
+  const COLOR_RE = /^#[0-9a-f]{3,8}$|^rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)$/i;
+  M.clean = function (html) {
+    if (typeof DOMParser === 'undefined') return esc(String(html || '').replace(/<[^>]+>/g, ''));
+    const doc = new DOMParser().parseFromString('<div>' + String(html || '') + '</div>', 'text/html');
+    const MAP = { STRONG: 'b', B: 'b', EM: 'i', I: 'i', U: 'u', A: 'a', UL: 'ul', OL: 'ol', LI: 'li', P: 'p', DIV: 'p', H1: 'p', H2: 'p', H3: 'p', BR: 'br', SPAN: 'span', FONT: 'span' };
+    const walk = (node) => {
+      let out = '';
+      node.childNodes.forEach((n) => {
+        if (n.nodeType === 3) { out += esc(n.nodeValue).replace(/'/g, '&rsquo;'); return; }
+        if (n.nodeType !== 1) return;
+        const tag = MAP[n.tagName];
+        const inner = walk(n);
+        if (!tag) { out += inner; return; }
+        if (tag === 'br') { out += '<br>'; return; }
+        if (tag === 'a') { const href = (n.getAttribute('href') || '').trim(); out += SAFE_HREF.test(href) ? `<a href="${esc(href)}">${inner}</a>` : inner; return; }
+        if (tag === 'span') {
+          const c = (n.style && n.style.color) || n.getAttribute('color') || '';
+          const bold = n.style && /^(bold|[6-9]00)$/.test(n.style.fontWeight), ital = n.style && n.style.fontStyle === 'italic';
+          let v = inner;
+          if (bold) v = '<b>' + v + '</b>';
+          if (ital) v = '<i>' + v + '</i>';
+          out += c && COLOR_RE.test(c.trim()) ? `<span style="color:${c.trim()}">${v}</span>` : v;
+          return;
+        }
+        if (tag === 'p' && !inner.replace(/<br>/g, '').trim()) { out += '<p><br></p>'; return; }
+        out += `<${tag}>${inner}</${tag}>`;
+      });
+      return out;
+    };
+    let h = walk(doc.body.firstChild);
+    if (h && !/^<(p|ul|ol)>/.test(h)) h = '<p>' + h.replace(/(<\/(?:p|ul|ol)>)\s*([^<])/g, '$1<p>$2') + '</p>';
+    return h.replace(/<p><\/p>/g, '').replace(/^(<p><br><\/p>)+|(<p><br><\/p>)+$/g, '').replace(/<p><br><\/p>(?=<(ul|ol)>)|(?<=<\/(ul|ol)>)<p><br><\/p>/g, '');
+  };
+  // inline styles for the email (clients drop <style>); o: { size, color, link, margin }
+  M.rich = function (html, o = {}) {
+    const size = o.size || 16, color = o.color || TEXT, link = o.link || BRASS, mb = o.margin == null ? 14 : o.margin;
+    const base = `font-family:${FB};font-size:${size}px;line-height:1.6;color:${color}`;
+    return String(html || '')
+      .replace(/<p>/g, `<p style="margin:0 0 ${mb}px;${base}">`)
+      .replace(/<(ul|ol)>/g, `<$1 style="margin:0 0 ${mb}px;padding:0 0 0 22px;${base}">`)
+      .replace(/<li>/g, `<li style="margin:0 0 6px;${base}">`)
+      .replace(/<b>/g, `<b style="font-weight:800">`)
+      .replace(/<a href="([^"]*)">/g, `<a href="$1" target="_blank" style="color:${link};text-decoration:underline;font-weight:700">`)
+      .replace(/<p style="margin:0 0 \d+px;([^"]*)">((?:(?!<p).)*)<\/p>$/s, `<p style="margin:0;$1">$2</p>`);
+  };
+  // plain text (older emails) → the same markup the editor makes
+  M.plainToRich = (s) => String(s || '').trim().split(/\n\s*\n/).filter(Boolean).map((p) => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join('');
+
   const P_BODY = `margin:0 0 14px;font-family:${FB};font-size:16px;line-height:1.6;color:${TEXT}`;
   const tbl = (inner, attrs = '') => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"${attrs}>${inner}</table>`;
   const rule = `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="40" height="3" bgcolor="${BRASS}" style="width:40px;height:3px;background:${BRASS};font-size:0;line-height:0">&nbsp;</td></tr></table>`;
@@ -53,7 +103,10 @@
 
   // ---------- the blocks inside the white card ----------
   const BLOCKS = {
-    text: (b) => `<tr><td style="padding:0 0 12px">${h2(b.title)}${paras(b.body, P_BODY)}</td></tr>`,
+    text: (b) => `<tr><td style="padding:0 0 ${b.html ? 22 : 12}px">${h2(b.title)}${b.html ? M.rich(b.html) : paras(b.body, P_BODY)}</td></tr>`,
+    file: (b) => b.url ? `<tr><td style="padding:2px 0 26px">${tbl(`<tr><td width="58" valign="middle" style="padding:16px 0 16px 18px"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="44" height="54" align="center" valign="middle" bgcolor="${INK}" style="width:44px;height:54px;background:${INK};font-family:${FB};font-size:12px;font-weight:800;letter-spacing:.08em;color:${GOLD}">${esc(b.kind || 'PDF')}</td></tr></table></td>` +
+      `<td valign="middle" style="padding:16px 18px 16px 14px">${b.title ? `<div style="font-family:${FH};font-size:22px;line-height:1.1;font-weight:700;text-transform:uppercase;color:${INK}">${nice(b.title)}</div>` : ''}${b.note ? `<div style="margin-top:4px;font-family:${FB};font-size:14px;line-height:1.5;color:${TEXT}">${nice(b.note)}</div>` : ''}` +
+      `<div style="margin-top:10px">${button(b.label || 'Download the PDF', b.url)}</div></td></tr>`, ` bgcolor="${CREAM}" style="background:${CREAM};border:1px solid ${LINE}"`)}</td></tr>` : '',
     photo: (b) => b.img ? `<tr><td style="padding:2px 0 24px">${framed(b.img, 544, b.caption || 'GREYS', b.href)}${b.caption ? `<div style="margin:10px 0 0;font-family:${FB};font-size:14px;line-height:1.45;font-style:italic;color:${SUB};text-align:center">${nice(b.caption)}</div>` : ''}</td></tr>` : '',
     button: (b) => `<tr><td align="${b.align === 'center' ? 'center' : 'left'}" style="padding:4px 0 28px">${button(b.text, b.href, b.align)}</td></tr>`,
     products: (b) => {
@@ -66,7 +119,7 @@
           (x.img ? framed(x.img, iw, x.name || '', x.href || ORDER, 3) + '<div style="height:10px;line-height:10px;font-size:0">&nbsp;</div>' : '') +
           eyebrow(x.tag, BRASS, 11) +
           (x.name ? `<div style="margin-top:4px;font-family:${FH};font-size:21px;line-height:1.1;font-weight:700;text-transform:uppercase;color:${INK}">${nice(x.name)}</div>` : '') +
-          (x.desc ? `<div style="margin-top:6px;font-family:${FB};font-size:14px;line-height:1.5;color:${TEXT}">${nice(x.desc)}</div>` : '') +
+          (x.descHtml ? `<div style="margin-top:6px">${M.rich(x.descHtml, { size: 14, margin: 6 })}</div>` : x.desc ? `<div style="margin-top:6px;font-family:${FB};font-size:14px;line-height:1.5;color:${TEXT}">${nice(x.desc)}</div>` : '') +
           `<div style="margin-top:8px;font-family:${FB};font-size:14px;line-height:1.5;font-weight:800;color:${INK}">${x.price ? nice(x.price) + ' &nbsp;' : ''}<a href="${esc(url(x.href, ORDER))}" target="_blank" style="color:${BRASS};text-decoration:underline">${nice(x.link || 'Add to order')}</a></div></td>`;
       }).join('');
       return `<tr><td style="padding:0 0 8px">${h2(b.title)}${b.intro ? paras(b.intro, P_BODY.replace('0 0 14px', '0 0 20px')) : ''}${tbl('<tr>' + cells + '</tr>')}</td></tr>`;
@@ -97,14 +150,16 @@
     { t: 'promo', label: 'Promo code', hint: 'A deal with a code to copy' },
     { t: 'events', label: 'Events', hint: 'Classes and tastings with dates' },
     { t: 'photo', label: 'Photo', hint: 'A framed picture' },
+    { t: 'file', label: 'PDF or file', hint: 'A menu, flyer or price list to download' },
     { t: 'button', label: 'Button', hint: 'A gold button with a link' },
   ];
   M.newBlock = (t) => ({
-    text: { t, title: 'A new heading', body: 'Write a few friendly lines here.' },
+    text: { t, title: 'A new heading', html: '<p>Write a few friendly lines here.</p>' },
     products: { t, title: 'Cheesemonger picks', intro: '', items: [{ tag: 'Cow · France', name: 'Cheese name', desc: 'One line on how it tastes.', price: '$00/lb', href: ORDER }] },
     promo: { t, eyebrow: 'This week only', title: '10% off', code: 'GREYS10', text: 'online or at the counter.' },
     events: { t, title: 'Come taste with us', items: [{ date: '', title: 'Class name', line: 'Memphis · 6:30 PM', href: TICKETS }] },
     photo: { t, img: '', caption: '' },
+    file: { t, title: 'Holiday menu', note: 'Everything we\'re making this season, with prices.', url: '', label: 'Download the PDF', kind: 'PDF' },
     button: { t, text: 'Shop now', href: ORDER, align: 'left' },
   })[t];
 
@@ -145,7 +200,7 @@ ${navy('26px 24px 22px', `<a href="${WEB}" target="_blank" style="text-decoratio
 ${navy('0 24px', tbl(`<tr>${navCells}</tr>`, ` style="border-top:1px solid ${PAPER};border-bottom:1px solid ${PAPER}"`))}
 ${navy('34px 24px 24px', eyebrow(hero.eyebrow, GOLD, 12.5) +
   (hero.headline ? `<h1 class="h1" style="margin:12px 0 0;font-family:${FH};font-size:50px;line-height:1;font-weight:700;letter-spacing:.01em;text-transform:uppercase;color:${PAPER}">${nice(hero.headline)}</h1>` : '') +
-  (hero.intro ? paras(hero.intro, `margin:16px 0 0;font-family:${FB};font-size:17px;line-height:1.6;color:${MIST}`) : ''))}
+  (hero.introHtml ? `<div style="height:16px;line-height:16px;font-size:0">&nbsp;</div>` + M.rich(hero.introHtml, { size: 17, color: MIST, link: GOLD }) : hero.intro ? paras(hero.intro, `margin:16px 0 0;font-family:${FB};font-size:17px;line-height:1.6;color:${MIST}`) : ''))}
 ${hero.img ? navy('0 24px 26px', framed(hero.img, 544, hero.headline || 'GREYS', hero.href)) : ''}
 ${hero.btnText ? navy('0 24px 36px', button(hero.btnText, hero.href) + (hero.note ? `<div style="margin-top:12px;font-family:${FB};font-size:13px;line-height:1.5;color:${DIM}">${nice(hero.note)}</div>` : '')) : '<tr><td style="height:4px;line-height:4px;font-size:0">&nbsp;</td></tr>'}
 ${blocks ? navy('0 24px 28px', tbl(`<tr><td class="card" style="padding:32px 28px 10px">${tbl(blocks)}</td></tr>`, ' bgcolor="#FFFFFF" style="background:#FFFFFF"')) : ''}
