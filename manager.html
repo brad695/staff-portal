@@ -1706,6 +1706,7 @@ table.bulk thead th{ background:#f7f8fa; color:#5a6472; border-bottom:1px solid 
 
     #panel-campaigns .emc-st-draft{ background:#ebebeb; color:#666; }
     #panel-campaigns .emc-st-sending{ background:#fdebc4; color:#92400e; }
+    #panel-campaigns .emc-st-scheduled, #panel-campaigns .emc-st-launching{ background:#dbeafe; color:#1d4ed8; }
     #panel-campaigns .emc-st-sent{ background:#d1fae5; color:#065f46; }
     #panel-campaigns .emc-st-failed{ background:#f6dad4; color:#9f2d20; }
 
@@ -15036,6 +15037,11 @@ window.EMC_STARTERS = [{"name": "Cheeseboard promo — A (story, BOARD10)", "sub
   /* ---------- audiences (em_contact_segments.segment) ---------- */
   const SEGMENTS = [
     ['all', 'Everyone subscribed'],
+    ['memphis', 'Memphis guests and shoppers'],
+    ['nashville', 'Nashville guests and shoppers (Franklin too)'],
+    ['cheese-club', 'Cheese Club members'],
+    ['class-guests', 'Class and event guests'],
+    ['recent-buyers', 'Bought or booked in the last 90 days'],
     ['customers-12mo', 'Ticket buyers from the last 12 months'],
     ['customers-older', 'Ticket buyers from before that'],
     ['wix-standard', 'Website sign-ups'],
@@ -15045,6 +15051,15 @@ window.EMC_STARTERS = [{"name": "Cheeseboard promo — A (story, BOARD10)", "sub
   let segCounts = null;
   async function loadSegCounts(){
     if (segCounts) return segCounts;
+    // em_audience_counts (2026-11-30) counts every list, including the new audiences; older lists fall back below
+    const rc = await sb.rpc('em_audience_counts');
+    if (!rc.error && Array.isArray(rc.data)) {
+      const out = {};
+      SEGMENTS.forEach(([k]) => { out[k] = 0; });
+      rc.data.forEach(r => { out[r.audience] = Number(r.n) || 0; });
+      segCounts = out;
+      return out;
+    }
     const res = await Promise.all(SEGMENTS.map(([k]) => {
       const q = sb.from('em_contact_segments').select('id', { count:'exact', head:true }).eq('subscribed', true);
       return k === 'all' ? q : q.eq('segment', k);
@@ -15333,6 +15348,9 @@ window.EMC_STARTERS = [{"name": "Cheeseboard promo — A (story, BOARD10)", "sub
         <h2 style="margin-top:6px;">${esc2(camp.name)}</h2>
         <div class="hint">${camp.mode === 'ab' ? 'A/B test — contacts are split 50/50 by a hash of their email, so the split is stable.' : 'Single email.'}
           Going to: ${esc2(segLabel(camp.segment))}. From ${esc2(camp.from_address || FROM_DEF)}.</div>
+        ${camp.status === 'scheduled' ? `
+          <div class="emc-warn">Scheduled for ${esc2(new Date(camp.scheduled_at).toLocaleString([], { weekday:'short', month:'short', day:'numeric', hour:'numeric', minute:'2-digit' }))}. It sends by itself at that time (no need to keep this page open).</div>
+          <div class="row-actions"><button class="btn btn-ghost" id="emcUnsched">Cancel the schedule</button></div>` : ''}
         ${camp.status === 'draft' ? `
           <div class="emc-warn">This has not been sent. Launch queues everyone in “${esc2(segLabel(camp.segment))}” who is still subscribed — there is no undo.</div>
           <div class="row-actions"><button class="btn btn-gold" id="emcLaunch">Launch campaign</button></div>` : ''}
@@ -15353,13 +15371,19 @@ window.EMC_STARTERS = [{"name": "Cheeseboard promo — A (story, BOARD10)", "sub
     $('emcBack').onclick = () => { openCampaign = null; render(); };
     if ($('emcRefresh')) $('emcRefresh').onclick = render;
     if ($('emcResume'))  $('emcResume').onclick = runBatches;
+    if ($('emcUnsched')) $('emcUnsched').onclick = async () => {
+      if (!window.confirm('Cancel the schedule? Nobody gets it, and it goes back to a draft.')) return;
+      const { data, error } = await sb.from('em_campaigns').update({ status:'draft', scheduled_at:null }).eq('id', camp.id).eq('status', 'scheduled').select('id');
+      if (error) return toast(dbErr(error), true);
+      if (!data || !data.length) toast('Too late: it has already started sending.', true); else toast('Schedule cancelled.');
+      render();
+    };
     if ($('emcLaunch'))  $('emcLaunch').onclick = async () => {
       const st = await loadSg(true);
       if (sgNoSends(st)) return toast('SendGrid has no sends left on this account. Upgrade the plan first (see the note on the Campaigns list).', true);
-      let cq = sb.from('em_contact_segments').select('id', { count:'exact', head:true }).eq('subscribed', true);
-      if (camp.segment && camp.segment !== 'all') cq = cq.eq('segment', camp.segment);
-      const { count, error: cErr } = await cq;
-      if (cErr) return toast(dbErr(cErr), true);
+      segCounts = null;
+      const counts = await loadSegCounts();
+      const count = counts ? counts[camp.segment || 'all'] : 0;
       if (!count) return toast('Nobody in that list is subscribed yet — import contacts on the Contacts tab.', true);
       if (!window.confirm('Send "' + camp.name + '" to ' + num(count) + ' people (' + segLabel(camp.segment) + ')?\n\nThis cannot be undone.')) return;
       const { error } = await sb.rpc('em_launch_campaign', { p_campaign: camp.id });

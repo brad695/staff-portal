@@ -459,6 +459,55 @@ textarea.ta{position:absolute;border:0;outline:none;resize:none;overflow:hidden;
 .em-send p{margin:0 0 10px;font-size:13.5px}
 .em-send-row{display:flex;gap:8px;margin-bottom:18px}
 .em-send-row .input{flex:1}
+/* email builder, part 2: typing on the email, drag, looks, versions, send panel, results */
+.em-tip{margin:12px 0 0;padding:10px 12px;border-radius:9px;background:#FDF3D9;color:#5B4310;font-size:12.5px;line-height:1.45}
+.em-grip{flex:none;cursor:grab;touch-action:none;color:var(--sub);font-size:16px;line-height:1;padding:2px 2px 2px 0;user-select:none}
+.em-blocks{position:relative}
+.em-dropline{position:absolute;left:0;right:0;height:4px;border-radius:2px;background:var(--sel);pointer-events:none;z-index:2}
+.em-look{margin-top:14px;border-top:1px dashed var(--line);padding-top:8px}
+.em-look summary{cursor:pointer;font-weight:800;font-size:13px;color:var(--navy);display:flex;gap:8px;align-items:center}
+.em-lookon{font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;background:#E3EDF2;color:var(--navy);padding:2px 7px;border-radius:999px}
+.em-look .btn{margin-top:10px}
+.em-bgrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.em-bgsw{width:30px;height:30px;border-radius:8px;border:2px solid #fff;box-shadow:0 0 0 1px var(--line)}
+.em-bgsw.on{box-shadow:0 0 0 2px var(--sel)}
+.em-check{display:flex;gap:8px;align-items:center;padding-top:10px}
+.em-addmenu{max-height:70vh;overflow-y:auto;min-width:300px}
+.em-mgroup{padding:10px 12px 4px;font-size:10.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--sub)}
+.em-saved{display:flex;align-items:center}
+.em-saved>button:first-child{flex:1}
+.em-pmenu{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.em-pmenu img{width:180px;max-height:140px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.em-pmenu-btns{display:flex;flex-direction:column;gap:8px}
+.em-crop{display:flex;flex-direction:column;gap:12px}
+.em-crop-stage{display:flex;justify-content:center;background:var(--canvas);border-radius:10px;padding:10px}
+.em-crop-cv{max-width:100%;height:auto;cursor:grab;touch-action:none;border-radius:4px;box-shadow:var(--shadow)}
+.em-crop-zoom{width:100%}
+.em-versions{display:flex;gap:16px;min-height:420px}
+.em-vside{width:300px;flex:none;display:flex;flex-direction:column;gap:8px}
+.em-vlist{display:flex;flex-direction:column;gap:4px;max-height:55vh;overflow-y:auto}
+.em-vrow{display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 10px;text-align:left}
+.em-vrow.on{border-color:var(--sel);box-shadow:0 0 0 2px rgba(26,140,255,.18)}
+.em-vrow .muted{font-size:12px}
+.em-vmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.em-vprev{width:100%;flex:1;min-height:380px;border:0;border-radius:8px;background:var(--navy)}
+.em-send .em-aud{width:100%}
+.em-when{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:4px 0 12px}
+.em-camps{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.em-camp{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:13px}
+.em-camp .grow{flex:1;min-width:0}
+.em-camp b{display:block}
+.em-st{font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:2px 8px;border-radius:999px;background:#E3EDF2;color:var(--navy)}
+.em-st.scheduled{background:#FDF3D9;color:#7A5410}.em-st.sending,.em-st.launching{background:#DBEAFE;color:#1D4ED8}.em-st.sent{background:#D1FAE5;color:#065F46}
+.em-kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin:8px 0 14px}
+.em-kpi{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff}
+.em-kpi b{display:block;font:800 22px/1.1 var(--display);color:var(--navy)}
+.em-kpi span{font-size:12px;color:var(--sub)}
+.em-links{width:100%;border-collapse:collapse;font-size:13px}
+.em-links td{padding:6px 4px;border-top:1px solid var(--line);vertical-align:top}
+.em-links td:first-child{word-break:break-all}
+.em-links td:last-child{text-align:right;font-weight:800;white-space:nowrap}
+@media (max-width:700px){.em-versions{flex-direction:column}.em-vside{width:auto}}
 @media (max-width:860px){.em-body{flex-direction:column}.em-form{width:auto;flex:1;border-right:0;border-bottom:1px solid var(--line)}.em-stage{flex:1}}
 </style>
 <script>/* STAGING-ICON: on a staging host the browser tab shows the sheep (favicon-sheep.ico); the live site keeps its own icon */(function(){if(location.hostname.indexOf("staging")<0)return;var l=document.querySelectorAll('link[rel~="icon"]');if(!l.length){var n=document.createElement("link");n.rel="icon";document.head.appendChild(n);l=[n];}for(var i=0;i<l.length;i++){l[i].href="/favicon-sheep.ico";l[i].removeAttribute("type");l[i].removeAttribute("sizes");}})();</script>
@@ -530,17 +579,21 @@ textarea.ta{position:absolute;border:0;outline:none;resize:none;overflow:hidden;
       <button class="ibtn light" id="em-back" aria-label="Back to home" title="Back to home"></button>
       <div class="brand sm"><span class="wm">GREYS</span></div>
       <input id="em-name" class="name-input" aria-label="Email name" maxlength="80">
+      <button class="ibtn light" id="em-undo" aria-label="Undo" title="Undo (Ctrl+Z)"></button>
+      <button class="ibtn light" id="em-redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)"></button>
       <div class="grow"></div>
       <div id="em-status" class="status"></div>
+      <button class="btn ghost-light sm" id="em-history" title="Version history: go back to an earlier copy"></button>
+      <button class="btn ghost-light sm" id="em-stats" title="Opens, clicks and unsubscribes for this email"></button>
       <button class="btn ghost-light sm" id="em-copy" title="Copy the finished email's HTML"></button>
       <button class="btn ghost-light sm" id="em-download" title="Download the email as an .html file"></button>
-      <button class="btn gold" id="em-send" title="Send a test, then send it to your list from Email Campaigns"></button>
+      <button class="btn gold" id="em-send" title="Send a test, pick who gets it, send now or schedule it"></button>
     </header>
     <div class="em-body">
       <aside class="em-form" id="em-form" aria-label="Email words and pictures"></aside>
       <div class="em-stage">
         <div class="em-tog" role="group" aria-label="Preview width"><button class="chip on" data-w="640px">Desktop</button><button class="chip" data-w="390px">Phone</button></div>
-        <iframe id="em-frame" title="Email preview" sandbox="allow-same-origin allow-popups"></iframe>
+        <iframe id="em-frame" title="Email preview: click words to type, click pictures to change them" sandbox="allow-same-origin"></iframe>
       </div>
     </div>
   </section>
