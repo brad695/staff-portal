@@ -45,7 +45,7 @@
     const note = $('#designs-note');
     note.textContent = S.slow ? 'Can’t reach saved designs yet. Showing what’s loaded.' : S.dbError ? 'Saved designs couldn’t load. Reload to try again.' : S.mode === 'local' ? 'Kept in this browser. Open on claude.ai to save to the cloud.' : '';
     if (!S.designsLoaded) { for (let i = 0; i < 4; i++) g.append(h('div', { class: 'skel' })); return; }
-    const all = S.designs.filter((d) => d.kind !== 'email'); // marketing emails have their own row (email.js)
+    const all = S.designs.filter((d) => d.kind !== 'email' && d.kind !== 'email-block'); // marketing emails (and their saved blocks) have their own row (email.js)
     if (!all.length) { renderFilter({ cards: 0, wine: 0 }, 0); g.append(h('div', { class: 'empty' }, h('b', null, 'No designs yet. '), 'Pick a size above or start from a GREYS template below.')); return; }
     // filter chips (only once there are cheese or wine cards to split out) + search
     const n = { cards: 0, wine: 0 };
