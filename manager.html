@@ -1933,7 +1933,7 @@ table.bulk thead th{ background:#f7f8fa; color:#5a6472; border-bottom:1px solid 
       <div class="emc-top">
         <div>
           <h2>✉️ Email Campaigns</h2>
-          <div class="hint" style="margin-bottom:0;">Design emails, choose who gets them, and send single or A/B campaigns through SendGrid, with results for each version.</div>
+          <div class="hint" style="margin-bottom:0;">Design emails, choose who gets them, and send single or A/B campaigns through SMTP2GO, with results for each version.</div>
         </div>
         <div class="chips" id="emcNav">
           <button type="button" class="chip on" data-v="campaigns">Campaigns</button>
@@ -14991,7 +14991,7 @@ window.EMC_STARTERS = [{"name": "Cheeseboard promo — A (story, BOARD10)", "sub
    vanilla pattern, same as the Cheese Club and Cheese Case tabs.
    Reads/writes go through the signed-in manager's `sb` session (em_* RLS
    allows authenticated); sending goes through the send-campaign-batch
-   edge function, which holds the SendGrid key. Templates are built in the
+   edge function, which sends through SMTP2GO (SMTP2GO_API_KEY). Templates are built in the
    visual editor in /email-builder.js (window.EmailBuilder); older templates
    written as raw HTML still open in the code editor.
    ═══════════════════════════════════════════════════════════════════════ */
@@ -15074,53 +15074,10 @@ window.EMC_STARTERS = [{"name": "Cheeseboard promo — A (story, BOARD10)", "sub
       + `${segCounts && segCounts[k] != null ? ' (' + num(segCounts[k]) + ')' : ''}</option>`).join('');
   }
 
-  /* ---------- SendGrid account check, shown above the campaign list ---------- */
-  const SG_FN = SB_URL + '/functions/v1/sendgrid-setup';
-  let sgStatus = null, sgPending = null;
-  function loadSg(force){
-    if (sgStatus && !force) return Promise.resolve(sgStatus);
-    if (!sgPending) sgPending = fetch(SG_FN, { method:'POST', headers: authHeaders(), body: JSON.stringify({ action:'status' }) })
-      .then(r => r.json()).catch(() => null)
-      .then(j => { sgPending = null; sgStatus = j && j.ok ? j : null; return sgStatus; });
-    return sgPending;
-  }
-  const sgNoSends = (st) => !!(st && st.credits && typeof st.credits.remain === 'number' && st.credits.remain <= 0);
-  async function paintSg(force){
-    const st = await loadSg(force);
-    const box = $('emcSg');
-    if (!box) return;
-    if (!st) { box.innerHTML = ''; return; }
-    const notes = [];
-    if (!st.key_set || !st.key_works) {
-      notes.push('<div class="emc-sg block"><div><b>SendGrid is not connected.</b>'
-        + (st.key_set ? 'SendGrid turned down the API key. Make a new key in SendGrid and update the SENDGRID_API_KEY secret in Supabase.'
-                      : 'Add the SENDGRID_API_KEY secret in Supabase.') + '</div></div>');
-    } else {
-      if (sgNoSends(st)) notes.push('<div class="emc-sg block"><div><b>Campaigns can’t send yet.</b>'
-        + (st.account && st.account.type === 'free' ? 'SendGrid’s free trial has ended, so the account has no sends left. '
-                                                    : 'The SendGrid account has no sends left this month. ')
-        + 'Essentials 50K ($19.95 a month) covers a weekly email to the whole list. After you upgrade, launch or resume as usual.</div>'
-        + '<a class="btn btn-ghost btn-sm" href="https://app.sendgrid.com/settings/billing" target="_blank" rel="noopener">Open SendGrid billing</a></div>');
-      const hooks = Array.isArray(st.webhooks) && st.webhooks.some(w => w.ours && w.enabled);
-      const dom = Array.isArray(st.domains) && st.domains.some(d => d.domain === 'greyscheese.com' && d.valid && d.default);
-      if (!hooks || !dom) notes.push('<div class="emc-sg"><div><b>Turn on tracking.</b>One click tells SendGrid to report deliveries, opens, clicks, '
-        + 'bounces and unsubscribes back to this page, and signs every email as greyscheese.com.</div>'
-        + '<button type="button" class="btn btn-ghost btn-sm" id="emcSgGo">Turn on tracking</button></div>');
-    }
-    box.innerHTML = notes.join('');
-    if ($('emcSgGo')) $('emcSgGo').onclick = async () => {
-      if (!window.confirm('Turn on tracking?\n\nThis adds a webhook to your SendGrid account that reports deliveries, opens, clicks, '
-        + 'bounces and unsubscribes to the portal, and makes greyscheese.com the default sending domain.')) return;
-      $('emcSgGo').disabled = true; $('emcSgGo').textContent = 'Turning on…';
-      try {
-        const r = await fetch(SG_FN, { method:'POST', headers: authHeaders(), body: JSON.stringify({ action:'finish', confirm:true }) });
-        const j = await r.json().catch(() => ({}));
-        if (!j.ok) throw new Error((j.webhook && j.webhook.error) || (j.domain && j.domain.error) || j.error || ('HTTP ' + r.status));
-        toast('Tracking is on.');
-      } catch (e) { toast('Could not turn on tracking: ' + (e.message || e), true); }
-      paintSg(true);
-    };
-  }
+  /* ---------- Sending goes through SMTP2GO (same account as portal and class mail).
+     Deliveries, opens, clicks, bounces and unsubscribes come back through the
+     smtp2go-events webhook, so there is no account banner to show here. ---------- */
+  function paintSg(){ const box = $('emcSg'); if (box) box.innerHTML = ''; }
 
   /* ---------- data ---------- */
   async function loadCampaigns(){
@@ -15235,7 +15192,7 @@ window.EMC_STARTERS = [{"name": "Cheeseboard promo — A (story, BOARD10)", "sub
             </div></div>
           <div class="rf full"><label>Who gets this</label>
             <select id="emc_seg">${segOptions(draft.segment)}</select>
-            <div class="emc-segnote">A new SendGrid account earns trust with inboxes as people open. Start with the people most likely to open, like recent ticket buyers, and widen the list over a few sends.</div></div>
+            <div class="emc-segnote">Inboxes trust a sender more as people open. Start with the people most likely to open, like recent ticket buyers, and widen the list over a few sends.</div></div>
           <div class="rf"><label>${ab ? 'Version A template' : 'Template'}</label>
             <select id="emc_ta">${tplOptions(draft.template_a)}</select></div>
           <div class="rf"><label>${ab ? 'Subject A' : 'Subject'}</label>
@@ -15379,8 +15336,6 @@ window.EMC_STARTERS = [{"name": "Cheeseboard promo — A (story, BOARD10)", "sub
       render();
     };
     if ($('emcLaunch'))  $('emcLaunch').onclick = async () => {
-      const st = await loadSg(true);
-      if (sgNoSends(st)) return toast('SendGrid has no sends left on this account. Upgrade the plan first (see the note on the Campaigns list).', true);
       segCounts = null;
       const counts = await loadSegCounts();
       const count = counts ? counts[camp.segment || 'all'] : 0;

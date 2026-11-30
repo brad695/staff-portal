@@ -3,7 +3,7 @@
    Right: the real email, live, at desktop or phone width. Saves itself like a design (studio_designs, kind 'email',
    pages[0] = { email: doc, html, emTemplateId }). Every save also copies the finished email into em_templates, so it
    shows up as a template in the manager's Email Campaigns, which sends it to the email list (send-campaign-batch,
-   SendGrid). Send: a test, then pick who gets it (audiences) and send now or schedule it (campaign-scheduler).
+   SMTP2GO). Send: a test, then pick who gets it (audiences) and send now or schedule it (campaign-scheduler).
    Part 2 (2026-11-30, "it just needs to be more robust"): type and click right on the preview, drag blocks,
    columns and more blocks, per-block colors and fonts, saved blocks (kind 'email-block'), photo crop / corners /
    frame, undo / redo, version history (pages[0].history), and results per email.
