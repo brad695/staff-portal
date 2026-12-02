@@ -1335,6 +1335,46 @@ body.home-resizing, body.home-resizing *{ cursor:nwse-resize !important; -webkit
 .today-card .t-ship, #view-calendar .ag-day .t-ship{ color:#0e7490; }
 </style>
 <script>/* STAGING-ICON: on a staging host the browser tab shows the sheep (favicon-sheep.ico); the live site keeps its own icon */(function(){if(location.hostname.indexOf("staging")<0)return;var l=document.querySelectorAll('link[rel~="icon"]');if(!l.length){var n=document.createElement("link");n.rel="icon";document.head.appendChild(n);l=[n];}for(var i=0;i<l.length;i++){l[i].href="/favicon-sheep.ico";l[i].removeAttribute("type");l[i].removeAttribute("sizes");}})();</script>
+<style id="month-grid">
+/* MONTH GRID — full Calendar view (2026-12-02) */
+#agendaList .mg{ background:#fff; border:1px solid #e3e6ea; border-radius:14px; overflow:hidden; color:#161a1f; }
+.mg-hd, .mg-body{ display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); }
+.mg-hd div{ padding:8px 6px; font-size:.7rem; font-weight:800; text-transform:uppercase; letter-spacing:.5px; color:#6b7280; background:#f7f8fa; border-bottom:1px solid #e3e6ea; text-align:center; }
+.mg-cell{ min-height:118px; padding:5px 5px 7px; border-right:1px solid #eceef1; border-bottom:1px solid #eceef1; min-width:0; overflow:hidden; }
+.mg-cell:nth-child(7n){ border-right:0; }
+.mg-cell.mg-has{ cursor:pointer; } .mg-cell.mg-has:hover{ background:#fafbfc; }
+.mg-out{ background:#f9fafb; } .mg-out .mg-num{ color:#c2c7cf; }
+.mg-past .mg-num{ color:#9ca3af; } .mg-past .mg-ev{ opacity:.7; }
+.mg-num{ font-size:.8rem; font-weight:700; width:24px; height:24px; line-height:24px; text-align:center; border-radius:50%; margin-bottom:3px; }
+.mg-today .mg-num{ background:#e0a21c; color:#fff; }
+.mg-ev{ font-size:.7rem; line-height:1.25; padding:2px 5px; margin-bottom:2px; border-radius:4px; border-left:3px solid currentColor; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; background:#f5f6f8; }
+.mg-ev.mg-arch{ opacity:.45; }
+.mg-more{ font-size:.68rem; font-weight:700; color:#6b7280; padding:1px 5px; }
+.mg-dots{ display:none; }
+.mg-ev.t-res, .mg-dots .t-res{ color:#1d4ed8; } .mg-ev.t-cancel, .mg-dots .t-cancel{ color:#b91c1c; } .mg-ev.t-event, .mg-dots .t-event{ color:#be185d; }
+.mg-ev.t-special, .mg-dots .t-special{ color:#047857; } .mg-ev.t-class, .mg-dots .t-class{ color:#b45309; } .mg-ev.t-exp, .mg-dots .t-exp{ color:#c2410c; }
+.mg-ev.t-sched, .mg-dots .t-sched{ color:#7c3aed; } .mg-ev.t-off, .mg-dots .t-off{ color:#b91c1c; } .mg-ev.t-pickup, .mg-dots .t-pickup{ color:#4338ca; }
+.mg-ev.t-order, .mg-dots .t-order{ color:#047857; } .mg-ev.t-delivery, .mg-dots .t-delivery{ color:#a16207; } .mg-ev.t-ship, .mg-dots .t-ship{ color:#0e7490; }
+.mg-ev{ background:color-mix(in srgb, currentColor 9%, #fff); }
+.mg-ev, .mg-ev *{ font-weight:600; }
+@media (max-width:640px){
+  .mg-cell{ min-height:64px; padding:3px; }
+  .mg-evs{ display:none; }
+  .mg-dots{ display:flex; flex-wrap:wrap; gap:3px; padding:2px 3px; }
+  .mg-dots i{ width:7px; height:7px; border-radius:50%; background:currentColor; }
+  .mg-num{ font-size:.75rem; width:22px; height:22px; line-height:22px; }
+}
+#mgPop{ position:fixed; inset:0; z-index:9999; background:rgba(15,20,30,.45); display:flex; align-items:center; justify-content:center; padding:16px; }
+#mgPop .mg-sheet{ width:min(560px,100%); max-height:85vh; overflow:auto; border-radius:16px; }
+#mgPop .ag-day{ margin:0; background:#fff; color:#161a1f; }
+#mgPop .ag-date{ display:flex; align-items:center; gap:8px; color:#111; }
+#mgPop .mg-x{ margin-left:auto; border:0; background:#f1f3f6; width:30px; height:30px; border-radius:50%; font-size:.9rem; cursor:pointer; color:#161a1f; }
+@media (max-width:640px){ #mgPop{ align-items:flex-end; padding:0; } #mgPop .mg-sheet{ width:100%; border-radius:16px 16px 0 0; } }
+@media print{
+  #mgPop{ display:none; }
+  .mg-cell{ min-height:90px; } .mg-evs{ display:block !important; } .mg-dots{ display:none !important; }
+}
+</style>
 </head>
 <body>
 <div class="app">
@@ -2790,6 +2830,8 @@ function renderAgenda(y,m,tgt,only){
   const list=document.getElementById((tgt||_calTarget).list); if(!list) return;
   const dim=new Date(y,m+1,0).getDate(), today=fmt(new Date()), can=['CANCELLED','CANCELED','DECLINED','NO_SHOW'];
   const startDay=1;   // whole month, past days included
+  const grid=!only && list.id==='agendaList';   // full Calendar view = month grid (2026-12-02)
+  if(grid) _mgDays={};
   let html='', any=false;
   for(let d=(only?+only.slice(8):startDay); d<=(only?+only.slice(8):dim); d++){
     const date=fmt(new Date(y,m,d));
@@ -2821,7 +2863,9 @@ function renderAgenda(y,m,tgt,only){
       agDetail([['Time', x.time+(x.until?' – '+x.until:'')], ['Tables', x.tables||''],
         ['Status', hold?'Held for an inquiry until '+hu+' — not paid yet':''],
         ['Paid', hold?'':(x.payment_status==='paid'?'Yes':'Not yet')], ['Confirmation', x.code], ['Notes', x.notes]])+expBeoHtml(x)+expThreadHtml(x), 'exp|'+(x.code||x.time+'|'+x.guest_name)); });
-    res.forEach(r=>{ const c=can.includes(r.status); const txt=esc(r.time)+' · '+esc(r.name)+' · 👥'+esc(r.party); rows+=agRow(c?'t-cancel':'t-res', c?'Cancelled':'Reserved', c?'<span class="ag-strike">'+txt+'</span>':txt, '', resKey(r)); });
+    const preRes=rows; let resHtml='';
+    res.forEach(r=>{ const c=can.includes(r.status); const txt=esc(r.time)+' · '+esc(r.name)+' · 👥'+esc(r.party); resHtml+=agRow(c?'t-cancel':'t-res', c?'Cancelled':'Reserved', c?'<span class="ag-strike">'+txt+'</span>':txt, '', resKey(r)); });
+    rows+=resHtml; const resSum=grid&&res.length?wkResRow(res,date):''; _agDate=date;
     sch.forEach(n=>rows+=agRow('t-sched','Schedule',esc(n.name||n),agDetail([
       ['Notes', n.note], ['Through', (n.endDate&&n.endDate!==date)?fmtDisplay(n.endDate):'']
     ]), n.id?'sched|'+n.id:''));
@@ -2831,11 +2875,55 @@ function renderAgenda(y,m,tgt,only){
     _agDate='';
     if(!rows) continue;   // everything that day is archived
     any=true;
+    if(grid){ _mgDays[date]={ rows, dl, cell: preRes+resSum+rows.slice(preRes.length+resHtml.length) }; continue; }
     html+= only ? rows : '<div class="ag-day'+(date<today?' ag-past':'')+(date===today?' ag-is-today':'')+'" data-date="'+date+'"><div class="ag-date">'+dl+(date===today?'<span class="ag-today">Today</span>':'')+'</div>'+rows+'</div>';
   }
+  if(grid){ mgRender(list,y,m); return; }
   list.innerHTML = any ? html : '<div class="empty"><span class="ic">📅</span>'+(only?'Nothing on the calendar.':'Nothing scheduled this month.')+'</div>';
   if(!only && list.id==='agendaList'){ const t=list.querySelector('.ag-is-today')||[...list.querySelectorAll('.ag-day:not(.ag-past)')][0]; if(t && list.querySelector('.ag-past')) setTimeout(()=>window.scrollTo(0,t.getBoundingClientRect().top+window.scrollY-130),0); }
 }
+// ── MONTH GRID (2026-12-02, Maverick: "just a normal full month calendar") ──
+// Sun–Sat grid. Each cell lists the day's entries (reservations folded to one line);
+// tap a day to open the full list with the same expandable details + archive.
+let _mgDays={}, _mgOpenDate='';
+function mgCellHtml(h){
+  const box=document.createElement('div'); box.innerHTML=h;
+  return [...box.querySelectorAll('.ag-row')].map(r=>{
+    const tg=r.querySelector('.ag-tag'), t=[...(tg?tg.classList:[])].find(c=>c.startsWith('t-'))||'';
+    const b=r.querySelector('.ag-body'), main=b&&(r.classList.contains('ag-x')?b.firstElementChild:b);
+    const txt=(main?main.textContent:'').replace(/[▾]/g,'').trim();
+    return '<div class="mg-ev '+t+(r.classList.contains('ag-archived')?' mg-arch':'')+'" title="'+esc((tg?tg.textContent+': ':'')+txt)+'">'+esc(txt)+'</div>';
+  });
+}
+function mgRender(list,y,m){
+  const today=fmt(new Date()), first=new Date(y,m,1), start=new Date(y,m,1-first.getDay());
+  const last=new Date(y,m+1,0), weeks=Math.ceil((first.getDay()+last.getDate())/7);
+  let h='<div class="mg"><div class="mg-hd">'+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>'<div>'+d+'</div>').join('')+'</div><div class="mg-body">';
+  for(let i=0;i<weeks*7;i++){
+    const d=new Date(start); d.setDate(start.getDate()+i); const k=fmt(d), inM=d.getMonth()===m, day=inM?_mgDays[k]:null;
+    const ev=day?mgCellHtml(day.cell):[], MAX=4;
+    h+='<div class="mg-cell'+(inM?'':' mg-out')+(k===today?' mg-today':'')+(k<today?' mg-past':'')+(ev.length?' mg-has':'')+'"'+(day?' onclick="mgOpen(\''+k+'\')"':'')+'>'
+      +'<div class="mg-num">'+d.getDate()+'</div>'
+      +'<div class="mg-evs">'+ev.slice(0,MAX).join('')+(ev.length>MAX?'<div class="mg-more">+'+(ev.length-MAX)+' more</div>':'')+'</div>'
+      +(ev.length?'<div class="mg-dots">'+ev.slice(0,6).map(e=>'<i class="'+(e.match(/mg-ev ([^" ]*)/)||[])[1]+'"></i>').join('')+'</div>':'')
+      +'</div>';
+  }
+  list.innerHTML=h+'</div></div>';
+  if(_mgOpenDate) mgOpen(_mgOpenDate, true);
+}
+function mgOpen(k, refresh){
+  let pop=document.getElementById('mgPop');
+  const day=_mgDays[k];
+  if(!day){ if(pop) mgClose(); return; }
+  if(!pop){ pop=document.createElement('div'); pop.id='mgPop'; pop.onclick=e=>{ if(e.target===pop) mgClose(); }; document.body.appendChild(pop); }
+  _mgOpenDate=k;
+  const sc=refresh&&pop.querySelector('.mg-sheet')?pop.querySelector('.mg-sheet').scrollTop:0;
+  pop.innerHTML='<div class="mg-sheet"><div class="ag-day'+(k===fmt(new Date())?' ag-is-today':'')+'"><div class="ag-date">'+day.dl
+    +'<button class="mg-x" onclick="mgClose()" aria-label="Close">✕</button></div>'+day.rows+'</div></div>';
+  pop.querySelector('.mg-sheet').scrollTop=sc;
+}
+function mgClose(){ _mgOpenDate=''; const p=document.getElementById('mgPop'); if(p) p.remove(); }
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') mgClose(); });
 function calNav(dir){ _calMonth+=dir; if(_calMonth>11){_calMonth=0;_calYear++;} if(_calMonth<0){_calMonth=11;_calYear--;} renderCalendar(); }
 // ── TODAY card on home: today + the next 6 days; ‹ › step a week, "Today" comes back ──
 // Each month in the window renders once into a hidden box (the same rows as the full calendar),
