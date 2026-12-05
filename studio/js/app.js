@@ -262,7 +262,7 @@
     const d = E.design;
     const print = d.unit === 'in';
     const maxS = GS.X.maxScale(d);
-    let type = print ? 'pdf' : 'png', scale = print ? Math.min(3.125, maxS) : d.w <= 700 ? Math.min(2, maxS) : 1, which = 'all', transparent = false, marks = print;
+    let type = print ? 'pdf' : 'png', scale = print ? Math.min(3.125, maxS) : d.w <= 700 ? Math.min(2, maxS) : 1, which = 'all', transparent = false, marks = false;
     const body = h('div');
     const typeSeg = h('div', { class: 'seg' }), scaleSeg = h('div', { class: 'seg' }), pageSeg = h('div', { class: 'seg' });
     const tr = h('input', { type: 'checkbox', id: 'ex-tr' });
