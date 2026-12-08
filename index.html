@@ -3095,7 +3095,7 @@ function calGoToday(){ _calYear=new Date().getFullYear(); _calMonth=new Date().g
           // experience inquiries (their own table, same one list as the manager console's Catering Leads)
           var qi=await sb.from('inquiries').select('code,name,preferred_date,party_size,stage,unread,last_message_at,created_at')
             .ilike('location', LOC).neq('stage','lost').order('created_at',{ ascending:false }).limit(80);
-          if(rows && !qi.error) (qi.data||[]).forEach(function(r){ rows.push({ code:r.code, name:r.name, company:'', event_date:r.preferred_date,
+          if(rows && !qi.error) (qi.data||[]).forEach(function(r){ rows.push({ kind:'inq', code:r.code, name:r.name, company:'', event_date:r.preferred_date,
             guests:r.party_size, stage:r.stage, unread:r.unread, last_message_at:r.last_message_at, created_at:r.created_at }); });
         }
       }
@@ -3123,17 +3123,17 @@ function calGoToday(){ _calYear=new Date().getFullYear(); _calMonth=new Date().g
     $('wgLeadList').innerHTML = act.slice(0,pc*cols).map(function(r){ var e=evLbl(r.event_date);
       var sub=r.unread ? ['<em>new message</em>', r.guests?r.guests+' guests':''].filter(Boolean).join(' · ')
                        : [r.guests?r.guests+' guests':'', STAGE[r.stage]||esc(r.stage)].filter(Boolean).join(' · ');
-      return '<span class="wg-row" data-lead="'+esc(r.code||'')+'"><span class="when">'+e.day+'<b>'+e.date+'</b></span>'
+      return '<span class="wg-row" data-lead="'+esc(r.code||'')+'" data-kind="'+(r.kind==='inq'?'inquiries':'catering')+'"><span class="when">'+e.day+'<b>'+e.date+'</b></span>'
         +'<span class="nm"><b>'+(r.unread?'<i class="dot"></i>':'')+esc(r.company||r.name||'Lead')+'</b><small>'+sub+'</small></span></span>';
     }).join('') || '<span class="wg-empty"><i class="ti ti-mood-smile"></i>No open leads</span><i class="ti ti-briefcase wg-art" aria-hidden="true"></i>';
     $('wgLeadFoot').innerHTML = unread ? '<span class="wg-pill"><i class="ti ti-mail"></i>'+unread+' unread</span>'
       : (open||booked) ? [open?'<b>'+open+'</b> open':'', booked?'<b>'+booked+'</b> booked':''].filter(Boolean).join(' · ') : 'No open leads';
   }
-  // a lead row opens that lead's conversation in Greys Chat (the rest of the tile still opens the manager console)
+  // a lead row opens that lead in the manager console's Catering Leads (2026-12-08, Maverick: not Greys Chat)
   (function(){ var t=$('tile-catering'); if(!t) return;
     t.addEventListener('click', function(ev){ var row=ev.target.closest && ev.target.closest('[data-lead]'); if(!row || !row.getAttribute('data-lead')) return;
       if(t.closest('.dash.editing')) return;
-      ev.preventDefault(); ev.stopImmediatePropagation(); location.href='/chat#lead='+encodeURIComponent(row.getAttribute('data-lead')); }, true);
+      ev.preventDefault(); ev.stopImmediatePropagation(); location.href='/manager#'+(row.getAttribute('data-kind')||'catering')+'/'+encodeURIComponent(row.getAttribute('data-lead')); }, true);
   })();
   function drawPulse(p){
     PULSE=p; LEADS=null; spread($('wgLeadList'), 1);
