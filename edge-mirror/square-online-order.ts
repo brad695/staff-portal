@@ -197,7 +197,12 @@ const SHOPS: Record<Shop, { label: string; square: string; online: string[]; cat
 const REQUIRED_LISTS = new Set(["O4MHTBBCIKTEK5ZWV53ZDCTR"]); // Box Lunch: salad or cheesecake
 // Register-only lists (Channels = Points of sale in Square). SQUARE_VERSION 2025-01-23 can't see that setting,
 // so they're named here and never shown online. 2026-12-10: Cheese Mods ("Mods") on Planches — online uses Add Cheese.
-const POS_ONLY_LISTS = new Set(["EO6AXSD5XW2G6FURW3WPSWES"]);
+// Square's Catalog API has no channel field on modifier sets, so this is checked by hand in the Dashboard.
+// Conversational sets (Sandwich Mods, Cheese Mods, salads, Kale and Goat) are already skipped in buildLists.
+const POS_ONLY_LISTS = new Set([
+  "EO6AXSD5XW2G6FURW3WPSWES", // Mods (Cheese Mods) — Planches; online uses Add Cheese
+  "GZZQHNLIHVIPE4CHJT7XREIA", // Splits/No make
+]);
 
 const RULES = {
   asap_minutes: 20, // ASAP = ready about 20 minutes after paying
