@@ -301,7 +301,7 @@ const shown = (page, sel) => page.evaluate((s) => { const e = document.querySele
     await page.keyboard.press("Space");
     t("Space ticks a box from the keyboard", (await typ())[2].checked === "true" && JSON.stringify((await names(page)).sort()) === JSON.stringify(["Lucia Romano", "Omar Reyes"]));
     await page.click('.cv-seg button[data-v="board"]');
-    t("on the board the big row is just Open | All and the ticks still apply", JSON.stringify(await chips(page)) === JSON.stringify(["All", "Open2"]) && (await page.$$eval("#catList .cv-card .cv-nm b", (b) => b.map((x) => x.textContent).sort())).join() === "Lucia Romano,Omar Reyes");
+    t("on the board the stage row is all there and the type ticks still apply", JSON.stringify((await chips(page)).slice(0, 2)) === JSON.stringify(["All", "Open2"]) && (await chips(page)).length === 11 && (await page.$$eval("#catList .cv-card .cv-nm b", (b) => b.map((x) => x.textContent).sort())).join() === "Lucia Romano,Omar Reyes");
     t("no errors on the page", st.errors.length === 0, st.errors);
     await ctx.close();
   }
@@ -396,8 +396,12 @@ const shown = (page, sel) => page.evaluate((s) => { const e = document.querySele
     await page.click('.cv-seg button[data-v="table"]');
     t("back on the table the stage picked earlier is still on", (await names(page)).length === 2 && (await page.textContent("#catChips .chip.on")) === "Quoting2");
     await page.click('.cv-seg button[data-v="board"]');
+    t("on the board the stage picked in the table still applies: only its column shows", (await page.textContent("#catChips .chip.on")) === "Quoting2" && JSON.stringify(await page.$$eval("#catList .cv-col", (c) => c.map((x) => x.querySelector(".cv-chip").textContent))) === JSON.stringify(["Quoting"]));
+    await page.click('#catChips .chip:has-text("Signed")');
+    t("tick a second stage: both columns", JSON.stringify(await page.$$eval("#catList .cv-col", (c) => c.map((x) => x.querySelector(".cv-chip").textContent))) === JSON.stringify(["Quoting", "Signed"]));
+    await page.click('#catChips .chip:has-text("Open")');
+    t("Open brings every column back", (await page.$$("#catList .cv-col")).length === 9 && (await page.textContent("#catChips .chip.on")) === "Open10");
     t("Board draws a column per stage, in pipeline order", JSON.stringify(await page.$$eval("#catList .cv-col", (c) => c.map((x) => x.querySelector(".cv-chip").textContent))) === JSON.stringify(["New", "Replied", "Quoting", "Proposal sent", "Signed", "Invoiced", "Deposit paid", "Paid", "Closed"]));
-    t("on the board the chips are just Open | All", JSON.stringify(await chips(page)) === JSON.stringify(["All", "Open10"]) && (await page.textContent("#catChips .chip.on")) === "Open10");
     const col = (name) => page.evaluate((nm) => { const c = [...document.querySelectorAll("#catList .cv-col")].find((x) => x.querySelector(".cv-chip").textContent === nm); return { empty: c.classList.contains("empty"), cards: [...c.querySelectorAll(".cv-card .cv-nm b")].map((b) => b.textContent), n: (c.querySelector(".cv-n") || {}).textContent, total: (c.querySelector(".cv-total") || {}).textContent }; }, name);
     let c = await col("New");
     t("New holds the new catering lead and the new inquiry", JSON.stringify(c.cards) === JSON.stringify(["Jane Smith", "Sam Lee"]) && c.n === "2" && !c.total, c);
@@ -409,6 +413,17 @@ const shown = (page, sel) => page.evaluate((s) => { const e = document.querySele
     t("a card shows the date, guests, shop and amount", await page.evaluate(() => { const k = [...document.querySelectorAll(".cv-card")].find((x) => /Omar Reyes/.test(x.textContent)); return /Acme Realty/.test(k.textContent) && k.querySelector(".cv-ev").textContent === "Holiday party" && k.querySelectorAll(".cv-facts span").length === 3 && k.querySelector(".cv-val").textContent === "$2,480.00" && k.querySelector(".cv-kind").textContent === "Private event"; }));
     t("the board's column heading is not styled as the page header", await page.evaluate(() => !document.querySelector("#catList header, #catList footer")));
     await shot(page, "views-board");
+
+    console.log("\n  folding a column (2026-12-14)");
+    await page.click('#catList .cv-col:has(.cv-chip:text-is("Quoting")) .cv-colhead');
+    c = await col("Quoting");
+    t("a click on a column's heading folds it to a slim strip", c.empty && c.cards.length === 0 && await page.evaluate(() => [...document.querySelectorAll(".cv-col")].find((x) => /Quoting/.test(x.textContent)).getBoundingClientRect().width < 60));
+    t("the folded strip still says how many leads it holds", await page.evaluate(() => [...document.querySelectorAll(".cv-col.folded")].length === 1 && document.querySelector(".cv-col.folded .cv-n").textContent === "2"));
+    t("the fold is remembered", (await page.evaluate(() => localStorage.getItem("cat_fold"))) === '["quoted"]');
+    await shot(page, "views-board-folded");
+    await page.click('#catList .cv-col.folded .cv-fold');
+    c = await col("Quoting");
+    t("a click on the strip opens it again", !c.empty && c.cards.length === 2 && (await page.evaluate(() => localStorage.getItem("cat_fold"))) === "[]");
     await page.click('#catChips .chip:has-text("All")');
     t("All adds the lost and past leads to their columns", (await col("Closed")).cards.includes("Will Turner") && (await col("Paid")).cards.includes("Grace Kim"));
     await page.click('#catChips .chip:has-text("Open")');
