@@ -1071,6 +1071,16 @@ table.bulk thead th{ background:#f7f8fa; color:#5a6472; border-bottom:1px solid 
     .cv-col .cv-total{ margin-left:auto; font-size:.76rem; color:var(--cv-sub); font-variant-numeric:tabular-nums; }
     .cv-col.empty{ flex-basis:42px; padding:10px 0; align-items:center; min-height:168px; }
     .cv-col.empty .cv-chip{ writing-mode:vertical-rl; padding:8px 3px 8px 3px; gap:7px; }
+    button.cv-colhead{ appearance:none; border:0; background:none; font:inherit; color:inherit; text-align:left; width:100%; cursor:pointer; border-radius:8px; }
+    button.cv-colhead:hover{ background:rgba(18,26,38,.05); }
+    .cv-colhead .cv-foldic{ margin-left:6px; color:var(--cv-sub); font-size:1rem; line-height:1; opacity:0; }
+    .cv-colhead:not(:has(.cv-total)) .cv-foldic{ margin-left:auto; }
+    button.cv-colhead:hover .cv-foldic, button.cv-colhead:focus-visible .cv-foldic{ opacity:1; }
+    .cv-col.folded{ cursor:pointer; }
+    .cv-fold{ appearance:none; border:0; background:none; font:inherit; padding:0; cursor:pointer; }
+    .cv-fold .cv-n{ font-weight:800; }
+    .cv-col.folded .cv-fold{ flex:1; align-self:stretch; display:flex; flex-direction:column; align-items:center; gap:6px; }
+    .cv-col.folded:hover{ background:#e8ebef; }
     .cv-card{ display:grid; gap:7px; padding:11px 12px; background:#fff; border:1px solid var(--cv-line); border-radius:10px; box-shadow:0 1px 1px rgba(18,26,38,.04); cursor:pointer; font-size:.82rem; color:var(--ink); }
     .cv-card:hover{ border-color:#c5ccd6; box-shadow:0 2px 8px rgba(18,26,38,.09); }
     .cv-card .cv-nm{ white-space:normal; line-height:1.3; }
@@ -2665,6 +2675,9 @@ function catStageToggle(k){
   catRender();
 }
 let CAT_SORT = { k:'last', d:-1 }, CAT_FIND = '';
+// BOARD FOLD (2026-12-14, "on the board view, click on a column to minimize it"): stages whose board column is folded to a slim strip
+let CAT_FOLD = (function(){ try{ const v = JSON.parse(localStorage.getItem('cat_fold') || '[]'); return Array.isArray(v) ? v.filter(k=>typeof k === 'string') : []; }catch(_){ return []; } })();
+function catFold(k){ const i = CAT_FOLD.indexOf(k); if(i >= 0) CAT_FOLD.splice(i, 1); else CAT_FOLD.push(k); try{ localStorage.setItem('cat_fold', JSON.stringify(CAT_FOLD)); }catch(_){} catRender(); }
 const CV_ICONS = {
   table:'<rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 6.2h12M2 9.8h12M6.2 6.2v7.3"/>',
   board:'<rect x="2" y="2.5" width="3.4" height="11" rx="1"/><rect x="6.3" y="2.5" width="3.4" height="7" rx="1"/><rect x="10.6" y="2.5" width="3.4" height="9" rx="1"/>',
@@ -2872,7 +2885,7 @@ function catTableHtml(recs){
     + '<thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody>'
     + '<tfoot><tr>'+COLS.map(c=>'<td class="'+cls(c)+'">'+(foot[c.k]||'')+'</td>').join('')+'</tr></tfoot></table></div>';
 }
-function catBoardHtml(recs){
+function catBoardHtml(recs, only){
   const by = {}; recs.forEach(a=>{ (by[a.stage] = by[a.stage] || []).push(a); });
   const card = (a, col) => { const n = cvDays(a.date), live = !/^(paid|lost)$/.test(a.stage);
     return '<article class="cv-card'+(a.unread?' unread':'')+'" tabindex="0" role="button" onclick="'+a.open+'" onkeydown="'+cvKey+'">'
@@ -2884,11 +2897,15 @@ function catBoardHtml(recs){
       + (a.shop ? '<span>'+cvIc('pin')+esc(a.shop)+'</span>' : '') + '</div>'
       + '<div class="cv-cardfoot"><span class="cv-kind" style="--kc:'+a.kc+'">'+esc(a.kl)+'</span>'+(a.label !== col ? '<span class="cv-sub">'+esc(a.label)+'</span>' : '')
       + (a.value != null ? '<span class="cv-val">'+catMoney(a.value)+'</span>' : '<span class="cv-val cv-sub" title="Last activity">'+esc(cvAgo(a.last))+'</span>') + '</div></article>'; };
-  return '<div class="cv-cols">' + Object.entries(CAT_STAGES).map(([k,l])=>{
+  // stages ticked in the stage row: only their columns (2026-12-14, "also needs filters for stages")
+  return '<div class="cv-cols">' + Object.entries(CAT_STAGES).filter(([k])=>!only || only.indexOf(k) >= 0).map(([k,l])=>{
     const list = catSorted(by[k] || []), total = list.reduce((s,a)=>s + (a.value||0), 0);
     if(!list.length) return '<section class="cv-col empty" aria-label="'+esc(l)+': no leads"><span class="cv-chip st-'+k+'"><i></i>'+esc(l)+'</span></section>';
-    return '<section class="cv-col" aria-label="'+esc(l)+'"><div class="cv-colhead"><span class="cv-chip st-'+k+'"><i></i>'+esc(l)+'</span><span class="cv-n">'+list.length+'</span>'
-      + (total ? '<span class="cv-total">'+catMoney(total)+'</span>' : '') + '</div>' + list.map(a=>card(a, l)).join('') + '</section>';
+    // a click on the heading folds the column to a slim strip (count still showing); a click on the strip opens it again
+    if(CAT_FOLD.indexOf(k) >= 0) return '<section class="cv-col empty folded" aria-label="'+esc(l)+': '+list.length+' leads, folded"><button type="button" class="cv-fold" onclick="catFold(\''+k+'\')" title="Show '+esc(l)+'" aria-expanded="false">'
+      + '<span class="cv-chip st-'+k+'"><i></i>'+esc(l)+'</span><b class="cv-n">'+list.length+'</b></button></section>';
+    return '<section class="cv-col" aria-label="'+esc(l)+'"><button type="button" class="cv-colhead" onclick="catFold(\''+k+'\')" title="Fold this column" aria-expanded="true"><span class="cv-chip st-'+k+'"><i></i>'+esc(l)+'</span><span class="cv-n">'+list.length+'</span>'
+      + (total ? '<span class="cv-total">'+catMoney(total)+'</span>' : '') + '<span class="cv-foldic" aria-hidden="true">‹</span></button>' + list.map(a=>card(a, l)).join('') + '</section>';
   }).join('') + '</div>';
 }
 // ---- YOUR SETTINGS (2026-11-22, "keep all settings per user" → "tie it into the login for scheduling, the four digit number") ----
@@ -2900,7 +2917,7 @@ function catBoardHtml(recs){
 let CAT_ME = null, CAT_PREFS_READY = false, CAT_PREFS_LAST = '', CAT_PREFS_T = 0, CAT_WHO_EDIT = false;
 const CAT_PREFS_KEY = 'catering_leads';
 const cvIdPat = v => String(v).replace(/([\\%_])/g, '\\$1');   // literal match for ilike
-function catPrefsNow(){ return { view:CAT_VIEW, cols:CAT_COLS, sort:CAT_SORT, filter:CAT_FILTER, kinds:CAT_KSEL, shop:CAT_SHOP }; }
+function catPrefsNow(){ return { view:CAT_VIEW, cols:CAT_COLS, sort:CAT_SORT, filter:CAT_FILTER, kinds:CAT_KSEL, shop:CAT_SHOP, fold:CAT_FOLD }; }
 function catPrefsApply(v){
   v = v || {};
   CAT_VIEW = CV_VIEWS.indexOf(v.view) >= 0 ? v.view : 'board';
@@ -2911,6 +2928,7 @@ function catPrefsApply(v){
     : Array.isArray(v.filter) && v.filter.filter(k=>CAT_STAGES[k]).length ? v.filter.filter(k=>CAT_STAGES[k]) : (CAT_VIEW === 'calendar' ? 'all' : 'open');
   CAT_KSEL = (Array.isArray(v.kinds) ? v.kinds : []).filter(k=>CAT_KINDS[k]);
   CAT_SHOP = v.shop === 'memphis' || v.shop === 'nashville' ? v.shop : '';
+  CAT_FOLD = (Array.isArray(v.fold) ? v.fold : []).filter(k=>CAT_STAGES[k]);
 }
 // called at the end of every catRender: saves (after a short pause) only when something actually changed
 function catPrefsSave(){
@@ -3051,9 +3069,9 @@ function catRender(){
   const mine = all.filter(x=> !CAT_KSEL.length || CAT_KSEL.indexOf(x.kind) >= 0);
   const counts = { open:0, archived:0 }; Object.keys(CAT_STAGES).forEach(k=>counts[k]=0);
   mine.forEach(x=>{ if(isArch(x)){ counts.archived++; return; } counts[x.stage]=(counts[x.stage]||0)+1; if(isOpen(x)) counts.open++; });
-  // the board already has a column per stage, so there it is just Open | All (a stage picked in the table comes back when you switch back)
-  const board = CAT_VIEW === 'board', filter = board && !['all','archived'].includes(CAT_FILTER) ? 'open' : CAT_FILTER;
-  const chips = board ? [['all','All'],['open','Open'],['archived','📦 Archived']] : [['all','All'],['open','Open'],...Object.entries(CAT_STAGES),['archived','📦 Archived']];   // All first (2026-11-22, "move all button to far left")
+  // the stage ticks work on the board too (2026-12-14): it then shows only the ticked stages' columns
+  const board = CAT_VIEW === 'board', filter = CAT_FILTER;
+  const chips = [['all','All'],['open','Open'],...Object.entries(CAT_STAGES),['archived','📦 Archived']];   // All first (2026-11-22, "move all button to far left")
   document.getElementById('catChips').innerHTML = chips.map(([k,l])=>
     { const on = Array.isArray(filter) ? filter.indexOf(k) >= 0 : filter === k || (filter === 'all' && !!CAT_STAGES[k]);
       return '<button type="button" class="chip cv-stg st-'+k+(on?' on':'')+'" role="checkbox" aria-checked="'+on+'" onclick="catStageToggle(\''+k+'\')"><span class="cv-ck">'+cvIc('tick')+'</span>'+l+(k==='all'?'':'<b>'+(counts[k]||0)+'</b>')+'</button>'; }).join('');
@@ -3063,7 +3081,7 @@ function catRender(){
   const recs = rows.map(catRec);
   el.className = 'rec-list cv-' + CAT_VIEW;
   const keep = el.querySelector('.cv-scroll, .cv-cols'), sx = keep ? keep.scrollLeft : 0, sy = keep ? keep.scrollTop : 0;   // a re-draw (sort, refresh) keeps your place
-  el.innerHTML = board ? catBoardHtml(recs) : CAT_VIEW === 'calendar' ? catCalendarHtml(recs) : catTableHtml(recs);
+  el.innerHTML = board ? catBoardHtml(recs, Array.isArray(filter) ? filter : null) : CAT_VIEW === 'calendar' ? catCalendarHtml(recs) : catTableHtml(recs);
   const now = el.querySelector('.cv-scroll, .cv-cols'); if(now && keep){ now.scrollLeft = sx; now.scrollTop = sy; }
   catPrefsSave();
 }
