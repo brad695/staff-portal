@@ -180,6 +180,7 @@ const shown = (page, sel) => page.evaluate((s) => { const e = document.querySele
     await page.fill("#catFind", "zzzz");
     t("nothing found says so", (await page.textContent("#catList")) === "No leads match “zzzz”." && (await page.getAttribute("#catList", "class")) === "rec-list");
     t("the unread badge still counts every lead while searching", (await page.textContent("#catBadge")) === "1");
+    t("…and the new-message strip still names who it is while searching", (await page.textContent("#catNewBar .cn-lead b")) === "Jane Smith" && (await shown(page, "#catNewBar")) === true);
     await page.fill("#catFind", "");
     t("clearing the search brings the list back", (await names(page)).length === 10);
     await page.click('#catKinds .ctab:has-text("Private events")');
@@ -191,6 +192,20 @@ const shown = (page, sel) => page.evaluate((s) => { const e = document.querySele
     t("All brings back the lost and the past ones", (await names(page)).length === 12 && (await cellOf(page, "Grace Kim", "c-date")).endsWith("Past"));
     await page.click('#catChips .chip:has-text("Open")');
 
+    console.log("\n  where the red badge comes from (2026-12-14)");
+    t("the badge's tooltip names the unread lead and its type", (await page.getAttribute("#catBadge", "title")) === "New messages from:\nJane Smith (Catering, Memphis)");
+    t("a strip above the Type row names each unread lead", await page.evaluate(() => { const b = [...document.querySelectorAll("#catNewBar .cn-lead")]; return !document.getElementById("catNewBar").hidden && b.length === 1 && /Jane Smith/.test(b[0].textContent) && /Catering/.test(b[0].textContent) && /New message/.test(document.querySelector("#catNewBar .lbl").textContent); }));
+    t("the Type chip with the unread lead says '1 new'", (await page.textContent('#catKinds .ctab:has-text("Catering") .cn-dot')) === "1 new" && (await page.$$("#catKinds .cn-dot")).length === 1);
+    await page.click('#catKinds .ctab:has-text("Private events")');
+    t("the strip still shows when a Type filter hides the unread lead", (await page.textContent("#catNewBar .cn-lead b")) === "Jane Smith");
+    await shot(page, "views-new-strip");
+    await page.click('#catNewBar .cn-lead');
+    await page.waitForFunction(() => document.getElementById("catModal").style.display === "flex");
+    t("a click on it opens that lead", (await page.textContent("#catTitle")) === "Jane Smith");
+    await page.waitForFunction(() => document.getElementById("catNewBar").hidden);
+    t("once read the strip and the '1 new' go away", (await page.$$("#catKinds .cn-dot")).length === 0);
+    await page.evaluate(() => catClose());
+    await page.click('#catKinds .ctab:has-text("All inquiries")');
     console.log("\n  opening a lead");
     await page.click('#catList tbody tr:has-text("Jane Smith")');
     await page.waitForFunction(() => document.getElementById("catModal").style.display === "flex");
