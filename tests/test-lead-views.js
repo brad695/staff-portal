@@ -190,6 +190,19 @@ const shown = (page, sel) => page.evaluate((s) => { const e = document.querySele
     t("stage chip: Quoting", (await names(page)).length === 2 && (await page.textContent("#catList tfoot td.cv-first")) === "2 leads");
     await page.click('#catChips .chip:has-text("All")');
     t("All brings back the lost and the past ones", (await names(page)).length === 12 && (await cellOf(page, "Grace Kim", "c-date")).endsWith("Past"));
+    console.log("\n  unticking All (2026-12-14)");
+    t("with All on every stage shows ticked", (await page.$$("#catChips .chip.on")).length === 10);
+    await page.click('#catChips .chip:has-text("All")');
+    t("unticking All unticks every stage and the list says to tick one", (await page.$$("#catChips .chip.on")).length === 0 && (await page.textContent("#catList")) === "Nothing ticked. Tick a type or stage above to see leads.");
+    await page.click('#catChips .chip:has-text("Quoting")');
+    t("…then ticking one stage shows just that one", (await page.$$("#catChips .chip.on")).length === 1 && (await names(page)).length === 2);
+    await page.click('#catChips .chip:has-text("Open")');
+    await page.click('#catKinds .ctab:has-text("All inquiries")');
+    t("unticking All inquiries unticks every type", (await page.$$("#catKinds .ctab.on")).length === 0 && (await page.textContent("#catList")) === "Nothing ticked. Tick a type or stage above to see leads.");
+    await page.click('#catKinds .ctab:has-text("Private events")');
+    t("…then ticking one type shows just that type", (await page.$$("#catKinds .ctab.on")).length === 1 && JSON.stringify((await names(page)).sort()) === JSON.stringify(["Lucia Romano", "Omar Reyes"]));
+    await page.click('#catKinds .ctab:has-text("All inquiries")');
+    t("All inquiries ticks every type again", (await page.$$("#catKinds .ctab.on")).length === 7);
     await page.click('#catChips .chip:has-text("Open")');
 
     console.log("\n  where the red badge comes from (2026-12-14)");
@@ -271,7 +284,7 @@ const shown = (page, sel) => page.evaluate((s) => { const e = document.querySele
     await page.click('#catChips .chip:has-text("New")');
     await page.click('#catChips .chip:has-text("All")');
     sb = await stg(); sb.push(sb.shift());
-    t("All (or Open) stands alone and clears the stage ticks", sb[10].on && sb.filter((x) => x.on).length === 1);
+    t("All replaces the stage ticks and shows every stage ticked (Open off)", sb[10].on && sb.filter((x) => x.on).length === 10 && !sb[0].on);
     await page.click('#catChips .chip:has-text("Open")');
 
     console.log("\n  type row: tick boxes");
