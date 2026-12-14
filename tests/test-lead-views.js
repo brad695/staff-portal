@@ -206,6 +206,19 @@ const shown = (page, sel) => page.evaluate((s) => { const e = document.querySele
     t("once read the strip and the '1 new' go away", (await page.$$("#catKinds .cn-dot")).length === 0);
     await page.evaluate(() => catClose());
     await page.click('#catKinds .ctab:has-text("All inquiries")');
+    console.log("\n  shop filter (2026-12-14)");
+    t("Both shops is on to begin with", (await page.textContent(".cv-shop button.on")) === "Both shops");
+    await page.click('.cv-shop button:has-text("Nashville")');
+    let sh = await names(page);
+    t("Nashville shows only Nashville leads", sh.length === 2 && sh.includes("Omar Reyes") && sh.includes("Kelly Nguyen"), sh);
+    t("the Type and stage counts follow the shop", (await page.textContent('#catKinds .ctab:has-text("All inquiries") .cnt')) === "2");
+    t("Nashville is the pressed button and is remembered", (await page.textContent(".cv-shop button.on")) === "Nashville" && (await page.evaluate(() => localStorage.getItem("cat_shop"))) === "nashville");
+    await page.click('.cv-shop button:has-text("Memphis")');
+    sh = await names(page);
+    t("Memphis shows only Memphis leads", sh.length === 8 && !sh.includes("Omar Reyes") && !sh.includes("Kelly Nguyen"), sh);
+    await page.click('.cv-shop button:has-text("Both shops")');
+    t("Both shops brings everyone back", (await names(page)).length === 10);
+
     console.log("\n  opening a lead");
     await page.click('#catList tbody tr:has-text("Jane Smith")');
     await page.waitForFunction(() => document.getElementById("catModal").style.display === "flex");
@@ -433,7 +446,7 @@ const shown = (page, sel) => page.evaluate((s) => { const e = document.querySele
     const show = (m) => page.evaluate((mm) => catMonthStep(mm), m);
     const inDay = (d, box) => page.$$eval("#catList " + (box || ".cv-calgrid") + ' [data-d="' + d + '"] .cv-item .nm span', (x) => x.map((y) => y.textContent));
     await page.click('.cv-seg button[data-v="calendar"]');
-    t("Calendar is the third view, and it is remembered", (await page.getAttribute("#catList", "class")) === "rec-list cv-calendar" && (await page.getAttribute('.cv-seg button[data-v="calendar"]', "aria-pressed")) === "true" && (await page.$$eval(".cv-seg button", (b) => b.map((x) => x.textContent).join())) === "Table,Board,Calendar" && (await page.evaluate(() => localStorage.getItem("cat_view"))) === "calendar");
+    t("Calendar is the third view, and it is remembered", (await page.getAttribute("#catList", "class")) === "rec-list cv-calendar" && (await page.getAttribute('.cv-seg button[data-v="calendar"]', "aria-pressed")) === "true" && (await page.$$eval(".cv-seg:not(.cv-shop) button", (b) => b.map((x) => x.textContent).join())) === "Table,Board,Calendar" && (await page.evaluate(() => localStorage.getItem("cat_view"))) === "calendar");
     t("the calendar starts on All, so past and lost jobs are on it", (await page.textContent("#catChips .chip.on")) === "All" && (await page.evaluate(() => CAT_FILTER)) === "all");
     await page.click('#catChips .chip:has-text("Open")');
     t("it opens on this month", (await title()) === monthName(ym(today)));
