@@ -2608,8 +2608,12 @@ function catShopOf(r){ const l = String((r && r.location) || '').toLowerCase(); 
 function catSetShop(v){ CAT_SHOP = v === 'memphis' || v === 'nashville' ? v : ''; try{ localStorage.setItem('cat_shop', CAT_SHOP); }catch(_){} catRender(); }
 let CAT_KSEL = [];   // the kinds ticked in the Type row (catering | event | experience | table | donation | question); none ticked = every kind
 // tick / untick a kind; 'all' (All inquiries) clears the ticks. Ticking every kind is the same as none, so it resets.
+let CAT_KNONE = false;   // UNTICK ALL (2026-12-14): every Type box unticked
 function catKindToggle(k){
-  if(k === 'all' || !CAT_KINDS[k]) CAT_KSEL = [];
+  const none = CAT_KNONE; CAT_KNONE = false;
+  if(k === 'all' && !none && !CAT_KSEL.length) CAT_KNONE = true;
+  else if(k === 'all' || !CAT_KINDS[k]) CAT_KSEL = [];
+  else if(none) CAT_KSEL = [k];
   else if(!CAT_KSEL.length) CAT_KSEL = Object.keys(CAT_KINDS).filter(x=>x!==k);   // All on = every kind ticked, so a click unticks just that one (2026-11-23)
   else { const i = CAT_KSEL.indexOf(k); if(i >= 0) CAT_KSEL.splice(i, 1); else CAT_KSEL.push(k); if(CAT_KSEL.length >= Object.keys(CAT_KINDS).length) CAT_KSEL = []; }
   catRender();
@@ -2668,8 +2672,10 @@ let CAT_MONTH = '';
 if(CAT_VIEW === 'calendar') CAT_FILTER = 'all';   // calendar opens on All (2026-11-22, "make calendar default to the all view")
 // STAGE TICKS (2026-11-22, "checkmarks on bottom row as well"): CAT_FILTER is 'all', 'open', or a list of ticked stages.
 // All and Open stand alone; stages can be ticked together. Unticking the last stage goes back to Open.
+// UNTICK ALL (2026-12-14, "unchecking the all, should uncheck all"): All on + a click on All = nothing ticked ([]), so you can tick just the ones you want
 function catStageToggle(k){
-  if(k === 'all' || k === 'open' || !CAT_STAGES[k]) CAT_FILTER = k;
+  if(k === 'all' && CAT_FILTER === 'all') CAT_FILTER = [];
+  else if(k === 'all' || k === 'open' || !CAT_STAGES[k]) CAT_FILTER = k;
   else if(CAT_FILTER === 'all') CAT_FILTER = Object.keys(CAT_STAGES).filter(x=>x!==k);   // All on = every stage ticked, a click unticks just that one (2026-11-23)
   else { const a = Array.isArray(CAT_FILTER) ? CAT_FILTER.slice() : [], i = a.indexOf(k); if(i >= 0) a.splice(i, 1); else a.push(k); CAT_FILTER = a.length >= Object.keys(CAT_STAGES).length ? 'all' : a.length ? a : 'open'; }
   catRender();
@@ -3060,13 +3066,13 @@ function catRender(){
   const kc = { all:0, catering:0, event:0, experience:0, table:0, donation:0, question:0 };
   all.filter(isOpen).forEach(x=>{ kc.all++; kc[x.kind]++; });
   const kd = document.getElementById('catKinds');
-  const kOn = k => !CAT_KSEL.length || CAT_KSEL.indexOf(k) >= 0;   // All on shows every kind ticked
+  const kOn = k => !CAT_KNONE && (!CAT_KSEL.length || CAT_KSEL.indexOf(k) >= 0);   // All on shows every kind ticked
   if(kd) kd.innerHTML = '<span class="lbl">Type</span>' + [['all','All inquiries'],['catering','Catering'],['event','Private events'],['experience','Experiences'],['table','Table requests'],['donation','Donations'],['question','Questions']].map(([k,l])=>
     '<button type="button" class="ctab'+(kOn(k)?' on':'')+'" role="checkbox" aria-checked="'+kOn(k)+'"'+(CAT_KINDS[k]?' style="--kc:'+CAT_KINDS[k][1]+'"':'')+' onclick="catKindToggle(\''+k+'\')"><span class="cv-ck">'+cvIc('tick')+'</span><span class="kl">'+l+'</span><span class="cnt">'+kc[k]+'</span>'+(ku[k] && k !== 'all' ? '<span class="cn-dot" title="'+ku[k]+' new">'+ku[k]+' new</span>' : '')+'</button>').join('');
   const tools = document.getElementById('catTools');
   if(tools && !tools.querySelector('button')) tools.innerHTML = '<button class="btn btn-ghost btn-sm" onclick="catLoad();inqLoad()">↻ Refresh</button><button class="btn btn-gold btn-sm" onclick="catNew()">＋ New lead</button>';
   catViewBar();
-  const mine = all.filter(x=> !CAT_KSEL.length || CAT_KSEL.indexOf(x.kind) >= 0);
+  const mine = CAT_KNONE ? [] : all.filter(x=> !CAT_KSEL.length || CAT_KSEL.indexOf(x.kind) >= 0);
   const counts = { open:0, archived:0 }; Object.keys(CAT_STAGES).forEach(k=>counts[k]=0);
   mine.forEach(x=>{ if(isArch(x)){ counts.archived++; return; } counts[x.stage]=(counts[x.stage]||0)+1; if(isOpen(x)) counts.open++; });
   // the stage ticks work on the board too (2026-12-14): it then shows only the ticked stages' columns
@@ -3077,7 +3083,7 @@ function catRender(){
       return '<button type="button" class="chip cv-stg st-'+k+(on?' on':'')+'" role="checkbox" aria-checked="'+on+'" onclick="catStageToggle(\''+k+'\')"><span class="cv-ck">'+cvIc('tick')+'</span>'+l+(k==='all'?'':'<b>'+(counts[k]||0)+'</b>')+'</button>'; }).join('');
   const rows = mine.filter(x=> filter==='archived' ? isArch(x) : isArch(x) ? false : filter==='all' ? true : filter==='open' ? isOpen(x) : Array.isArray(filter) ? filter.indexOf(x.stage) >= 0 : x.stage===filter);
   const el = document.getElementById('catList');
-  if(!rows.length){ el.className = 'rec-list'; el.innerHTML = '<div class="rec-empty">'+(find ? 'No leads match “'+esc(CAT_FIND.trim())+'”.' : 'Nothing here.')+'</div>'; return; }
+  if(!rows.length){ el.className = 'rec-list'; el.innerHTML = '<div class="rec-empty">'+(CAT_KNONE || (Array.isArray(filter) && !filter.length) ? 'Nothing ticked. Tick a type or stage above to see leads.' : find ? 'No leads match “'+esc(CAT_FIND.trim())+'”.' : 'Nothing here.')+'</div>'; return; }
   const recs = rows.map(catRec);
   el.className = 'rec-list cv-' + CAT_VIEW;
   const keep = el.querySelector('.cv-scroll, .cv-cols'), sx = keep ? keep.scrollLeft : 0, sy = keep ? keep.scrollTop : 0;   // a re-draw (sort, refresh) keeps your place
