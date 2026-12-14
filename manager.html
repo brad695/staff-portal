@@ -1155,6 +1155,15 @@ table.bulk thead th{ background:#f7f8fa; color:#5a6472; border-bottom:1px solid 
     #panel-catering .cat-kinds .ctab.on .cv-ck .cv-ic{ opacity:1; }
     #panel-catering .cat-kinds .ctab .cnt{ min-width:0; padding:0; background:none; color:inherit; opacity:.6; font-size:.76rem; font-weight:800; line-height:1.3; }
     #panel-catering .cat-kinds .ctab.on .cnt{ background:none; color:inherit; opacity:.75; }
+    /* NEW-MESSAGE STRIP (2026-12-14, "can't tell where the red badge is coming from"): one button per unread lead, whatever the filters or search hide */
+    #panel-catering .cat-new{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:14px 0 0; padding:8px 10px; border:1px solid #fecaca; background:#fef2f2; border-radius:10px; }
+    #panel-catering .cat-new[hidden]{ display:none; }
+    #panel-catering .cat-new .lbl{ font-size:.66rem; font-weight:800; text-transform:uppercase; letter-spacing:.5px; color:#b91c1c; margin-right:4px; }
+    #panel-catering .cat-new .cn-lead{ --kc:#3d4654; appearance:none; font:inherit; cursor:pointer; display:inline-flex; align-items:center; gap:6px; padding:4px 10px 4px 7px; border:1px solid color-mix(in srgb, var(--kc) 40%, #fff); border-left:4px solid var(--kc); border-radius:999px; background:#fff; color:var(--ink); font-size:.76rem; font-weight:700; line-height:1.3; }
+    #panel-catering .cat-new .cn-lead:hover{ background:color-mix(in srgb, var(--kc) 8%, #fff); }
+    #panel-catering .cat-new .cn-lead .k{ color:var(--kc); font-weight:800; }
+    #panel-catering .cat-new .cn-lead .t{ color:var(--sub); font-weight:600; }
+    #panel-catering .cat-kinds .ctab .cn-dot{ font-size:.64rem; font-weight:800; color:#fff; background:#dc2626; border-radius:999px; padding:0 6px; line-height:1.5; }
 
     /* MOVE COLUMNS: drag a column heading sideways to move it (Lead stays first). .cv-moving = the one being dragged,
        #cvDrop = the line where it will land, #cvGhost = the label that follows the pointer. */
@@ -1221,6 +1230,7 @@ table.bulk thead th{ background:#f7f8fa; color:#5a6472; border-bottom:1px solid 
         <div class="cv-bar"><div class="cv-left" id="catViewBar"></div><div class="cat-tools" id="catTools"></div></div>
         <div class="cat-howbox" id="catHow" hidden><strong>Every inquiry lands here</strong> — catering, private events and experiences from the inquiry form, plus any you add by hand. Memphis and Nashville tables booked on the form go straight into Reservations. Experiences open their own conversation with the held time and booking link; catering and private events get the proposal and invoice. Reply here and it's emailed from info@greyscheese.com; their replies come back in automatically (Gmail sync). Build the <strong>Proposal</strong>, send it, and the customer signs online — that <strong>creates a Square invoice</strong> (deposit now, balance before the event) with the signed agreement attached. No proposal needed? <strong>🧾 Save &amp; send invoice</strong> skips the signature and emails the Square invoice right away. Payment status refreshes from Square every 15 minutes.</div>
       </div>
+      <div class="cat-new" id="catNewBar" hidden></div>
       <div class="cat-kinds" id="catKinds"></div>
       <div class="cat-stages" id="catChips"></div>
       <div class="rec-list" id="catList"><div class="rec-empty">Loading…</div></div>
@@ -3051,8 +3061,16 @@ function catCalendarHtml(recs){
 }
 function catRender(){
   const everyone = catAll();
-  const unread = everyone.filter(x=>x.r.unread).length;
-  const bd = document.getElementById('catBadge'); if(bd){ bd.textContent = unread; bd.style.display = unread ? '' : 'none'; }
+  // NEW-MESSAGE STRIP (2026-12-14): the red tab badge counts unread leads of every type, so name each one —
+  // in the badge's tooltip, in a strip above the Type row (ignores filters/search), and as a red count on its Type chip.
+  const unreadRecs = everyone.filter(x=>x.r.unread).map(catRec), unread = unreadRecs.length;
+  const unreadTip = unreadRecs.map(a=>a.name+' ('+a.kl+(a.shop?', '+a.shop:'')+')').join('\n');
+  const bd = document.getElementById('catBadge'); if(bd){ bd.textContent = unread; bd.style.display = unread ? '' : 'none'; bd.title = unread ? 'New messages from:\n'+unreadTip : ''; }
+  const nb = document.getElementById('catNewBar');
+  if(nb){ nb.hidden = !unread; nb.innerHTML = !unread ? '' : '<span class="lbl">'+(unread === 1 ? 'New message' : unread+' new messages')+'</span>'
+    + unreadRecs.map(a=>'<button type="button" class="cn-lead" style="--kc:'+a.kc+'" onclick="'+a.open+'" title="Open '+esc(a.name)+'"><b>'+esc(a.name||'(no name)')+'</b><span class="k">'+esc(a.kl)+'</span>'
+      + (a.shop?'<span class="t">'+esc(a.shop)+'</span>':'')+(a.last?'<span class="t">'+esc(cvAgo(a.last))+'</span>':'')+'</button>').join(''); }
+  const ku = {}; everyone.forEach(x=>{ if(x.r.unread){ ku[x.kind] = (ku[x.kind]||0) + 1; ku.all = (ku.all||0) + 1; } });
   // search (CAT-VIEWS): narrows everything below it — the tab and stage counts follow what was typed
   const find = CAT_FIND.trim().toLowerCase();
   const all = !find ? everyone : everyone.filter(x=>{ const r = x.r; return [r.name, r.company, r.email, r.phone, r.occasion, r.experience_name, r.location, r.code].some(v=>v && String(v).toLowerCase().indexOf(find) >= 0); });
@@ -3066,7 +3084,7 @@ function catRender(){
   const kd = document.getElementById('catKinds');
   const kOn = k => !CAT_KSEL.length || CAT_KSEL.indexOf(k) >= 0;   // All on shows every kind ticked
   if(kd) kd.innerHTML = '<span class="lbl">Type</span>' + [['all','All inquiries'],['catering','Catering'],['event','Private events'],['experience','Experiences'],['table','Table requests'],['donation','Donations'],['question','Questions']].map(([k,l])=>
-    '<button type="button" class="ctab'+(kOn(k)?' on':'')+'" role="checkbox" aria-checked="'+kOn(k)+'"'+(CAT_KINDS[k]?' style="--kc:'+CAT_KINDS[k][1]+'"':'')+' onclick="catKindToggle(\''+k+'\')"><span class="cv-ck">'+cvIc('tick')+'</span><span class="kl">'+l+'</span><span class="cnt">'+kc[k]+'</span></button>').join('');
+    '<button type="button" class="ctab'+(kOn(k)?' on':'')+'" role="checkbox" aria-checked="'+kOn(k)+'"'+(CAT_KINDS[k]?' style="--kc:'+CAT_KINDS[k][1]+'"':'')+' onclick="catKindToggle(\''+k+'\')"><span class="cv-ck">'+cvIc('tick')+'</span><span class="kl">'+l+'</span><span class="cnt">'+kc[k]+'</span>'+(ku[k] && k !== 'all' ? '<span class="cn-dot" title="'+ku[k]+' new">'+ku[k]+' new</span>' : '')+'</button>').join('');
   const tools = document.getElementById('catTools');
   if(tools && !tools.querySelector('button')) tools.innerHTML = '<button class="btn btn-ghost btn-sm" onclick="catLoad();inqLoad()">↻ Refresh</button><button class="btn btn-gold btn-sm" onclick="catNew()">＋ New lead</button>';
   catViewBar();
