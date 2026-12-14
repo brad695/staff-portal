@@ -2592,6 +2592,10 @@ const CAT_QSTAT = { draft:'Draft', sent:'Sent — waiting for signature', signed
 const catQStat = q => q.invoice_only && q.status==='signed' ? 'Invoice pending'
   : q.status==='invoiced' && !(q.deposit_pct>0 && q.deposit_pct<100) ? 'Invoiced — payment due' : (CAT_QSTAT[q.status]||q.status);
 const CAT_FUL = { pickup:'Pick-up', delivery:'Delivery', onsite:'On-site service' };
+// SHOP FILTER (2026-12-14, "catering leads needs a location filter"): '' = both shops, else 'memphis' | 'nashville'
+let CAT_SHOP = (function(){ try{ const v = localStorage.getItem('cat_shop'); return v === 'memphis' || v === 'nashville' ? v : ''; }catch(_){ return ''; } })();
+function catShopOf(r){ const l = String((r && r.location) || '').toLowerCase(); return l.indexOf('nash') >= 0 ? 'nashville' : l.indexOf('memph') >= 0 ? 'memphis' : ''; }
+function catSetShop(v){ CAT_SHOP = v === 'memphis' || v === 'nashville' ? v : ''; try{ localStorage.setItem('cat_shop', CAT_SHOP); }catch(_){} catRender(); }
 let CAT_KSEL = [];   // the kinds ticked in the Type row (catering | event | experience | table | donation | question); none ticked = every kind
 // tick / untick a kind; 'all' (All inquiries) clears the ticks. Ticking every kind is the same as none, so it resets.
 function catKindToggle(k){
@@ -2823,13 +2827,15 @@ function catViewBar(){
     + '<button type="button" data-v="board" onclick="catSetView(\'board\')">'+cvIc('board')+'Board</button>'
     + '<button type="button" data-v="calendar" onclick="catSetView(\'calendar\')">'+cvIc('cal')+'Calendar</button></div>'
     + '<label class="cv-find">'+cvIc('search')+'<input type="search" id="catFind" placeholder="Search leads" aria-label="Search leads" autocomplete="off" oninput="CAT_FIND=this.value;catRender()"></label>'
+    + '<div class="cv-seg cv-shop" role="group" aria-label="Shop">'+[['','Both shops'],['memphis','Memphis'],['nashville','Nashville']].map(([k,l])=>'<button type="button" data-s="'+k+'" onclick="catSetShop(\''+k+'\')">'+l+'</button>').join('')+'</div>'
     + '<button type="button" class="cv-reset" id="catColsReset" onclick="catColsReset()" title="Put the columns back in their original order" hidden>Reset columns</button>';
   const rs = document.getElementById('catColsReset'); if(rs) rs.hidden = !(CAT_VIEW === 'table' && cvColsCustom());
   let who = document.getElementById('catWho');
   if(!who){ who = document.createElement('span'); who.id = 'catWho'; bar.appendChild(who); }
   const wh = catWhoHtml(); if(who.__h !== wh){ const keep = CAT_WHO_EDIT && who.__h && who.__h.indexOf('catWhoId') >= 0 && document.activeElement && document.activeElement.id === 'catWhoId'; /* don't wipe the ID box while someone is typing in it */ if(!keep){ who.innerHTML = wh; who.__h = wh; } }
   cvDragInit(document.getElementById('catList'));
-  bar.querySelectorAll('.cv-seg button').forEach(b=>{ const on = b.dataset.v === CAT_VIEW; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  bar.querySelectorAll('.cv-shop button').forEach(b=>{ const on = b.dataset.s === CAT_SHOP; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  bar.querySelectorAll('.cv-seg:not(.cv-shop) button').forEach(b=>{ const on = b.dataset.v === CAT_VIEW; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
 }
 const cvKey = "if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}";
 function cvLead(a){ return '<span class="cv-lead"><span class="cv-av" style="--kc:'+a.kc+'">'+esc(cvInitials(a.name))+(a.unread?'<span class="cv-dot" title="New message"></span>':'')+'</span>'
@@ -2894,7 +2900,7 @@ function catBoardHtml(recs){
 let CAT_ME = null, CAT_PREFS_READY = false, CAT_PREFS_LAST = '', CAT_PREFS_T = 0, CAT_WHO_EDIT = false;
 const CAT_PREFS_KEY = 'catering_leads';
 const cvIdPat = v => String(v).replace(/([\\%_])/g, '\\$1');   // literal match for ilike
-function catPrefsNow(){ return { view:CAT_VIEW, cols:CAT_COLS, sort:CAT_SORT, filter:CAT_FILTER, kinds:CAT_KSEL }; }
+function catPrefsNow(){ return { view:CAT_VIEW, cols:CAT_COLS, sort:CAT_SORT, filter:CAT_FILTER, kinds:CAT_KSEL, shop:CAT_SHOP }; }
 function catPrefsApply(v){
   v = v || {};
   CAT_VIEW = CV_VIEWS.indexOf(v.view) >= 0 ? v.view : 'board';
@@ -2904,6 +2910,7 @@ function catPrefsApply(v){
   CAT_FILTER = v.filter === 'all' || v.filter === 'open' ? v.filter
     : Array.isArray(v.filter) && v.filter.filter(k=>CAT_STAGES[k]).length ? v.filter.filter(k=>CAT_STAGES[k]) : (CAT_VIEW === 'calendar' ? 'all' : 'open');
   CAT_KSEL = (Array.isArray(v.kinds) ? v.kinds : []).filter(k=>CAT_KINDS[k]);
+  CAT_SHOP = v.shop === 'memphis' || v.shop === 'nashville' ? v.shop : '';
 }
 // called at the end of every catRender: saves (after a short pause) only when something actually changed
 function catPrefsSave(){
@@ -3023,7 +3030,8 @@ function catRender(){
   const ku = {}; everyone.forEach(x=>{ if(x.r.unread){ ku[x.kind] = (ku[x.kind]||0) + 1; ku.all = (ku.all||0) + 1; } });
   // search (CAT-VIEWS): narrows everything below it — the tab and stage counts follow what was typed
   const find = CAT_FIND.trim().toLowerCase();
-  const all = !find ? everyone : everyone.filter(x=>{ const r = x.r; return [r.name, r.company, r.email, r.phone, r.occasion, r.experience_name, r.location, r.code].some(v=>v && String(v).toLowerCase().indexOf(find) >= 0); });
+  const inShop = !CAT_SHOP ? everyone : everyone.filter(x=>catShopOf(x.r) === CAT_SHOP);   // shop filter narrows like the search does
+  const all = !find ? inShop : inShop.filter(x=>{ const r = x.r; return [r.name, r.company, r.email, r.phone, r.occasion, r.experience_name, r.location, r.code].some(v=>v && String(v).toLowerCase().indexOf(find) >= 0); });
   // Open (2026-11-09) = every lead but Lost until its event date has passed — signed / deposit paid / paid ones
   // stay too; no date = stays until Lost. Unread stays under Open until someone opens it.
   const catToday = new Date().toLocaleDateString('en-CA');
