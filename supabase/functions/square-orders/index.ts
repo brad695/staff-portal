@@ -17,8 +17,9 @@
 //               counter pre-orders in `preorders` and de-dupes them against
 //               the Square mirror by square_order_id, because a portal
 //               pre-order IS a Square order and would otherwise show twice.
-//               Square rows are filtered: catering-category orders any time,
-//               everything else only if due at or before 12:00 PM.
+//               Square rows are filtered: catering-category and Special Offers
+//               orders (holiday gift boxes, fondue gift box, pre-orders) any
+//               time, everything else only if due at or before 12:00 PM.
 //               Also every catering lead that is booked (signed / invoiced /
 //               deposit paid / paid) or has a saved BEO; a lead with a BEO
 //               carries beo_pdf: a signed link to the beo-pdf function.
@@ -333,21 +334,39 @@ async function sync(body: Record<string, unknown>) {
 //     (any time of day), OR
 //   * its pickup/delivery time is 12:00 PM or earlier, shop time.
 // Portal pre-orders are catering by definition and always show.
+//
+// 2026-12-16, Maverick: "make sure all the holiday gift boxes and the fondue kits
+// are showing up on our calendar". A 1:00 PM fondue gift box pickup was being
+// dropped by the noon rule. So anything in the Square "Special Offers" categories
+// (holiday gift boxes, Let it Melt fondue gift box, Cheesemas, holiday boards,
+// cheese club offers, Mont d'Or pre-orders) also shows at any time of day, plus
+// any line named like a gift box or fondue kit in case it leaves that category.
 const CATERING_CATEGORY_ID = "CZYRPS4GN2NRWS5FPL3K3AJW";
+// "Special Offers": the online-ordering menu's, the Nashville menu's, and the
+// plain category — the same items sit in all three.
+const SPECIAL_CATEGORY_IDS = ["WFQFC7DLTQ7IFQ6ZTEQ5RBLR", "JBB6ORABFB2N7CFENXKABGYZ", "LJ7AJAG7XXGCQR5TEQP4QET7"];
+const ALWAYS_SHOW_NAME = /gift box|fondue (gift|kit)/i;
 const NOON_MINUTES = 12 * 60;
-let _cateringNames: { names: string[]; at: number } | null = null;
+const _catNames: Record<string, { names: string[]; at: number }> = {};
 
-// Item names in the catering category, lower-cased. Order lines are stored as
+// Item names in the given categories, lower-cased. Order lines are stored as
 // "<item name> (<variation>)", so a line matches when it starts with one.
 async function cateringNames(): Promise<string[] | null> {
-  if (_cateringNames && Date.now() - _cateringNames.at < 10 * 60_000) return _cateringNames.names;
+  return categoryNames("catering", [CATERING_CATEGORY_ID]);
+}
+async function specialNames(): Promise<string[] | null> {
+  return categoryNames("special", SPECIAL_CATEGORY_IDS);
+}
+async function categoryNames(key: string, categoryIds: string[]): Promise<string[] | null> {
+  const hit = _catNames[key];
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.names;
   try {
     const names: string[] = [];
     let cursor: string | undefined;
     do {
       const data: Record<string, any> = await square("/v2/catalog/search-catalog-items", {
         method: "POST",
-        body: JSON.stringify({ category_ids: [CATERING_CATEGORY_ID], limit: 100, cursor }),
+        body: JSON.stringify({ category_ids: categoryIds, limit: 100, cursor }),
       });
       for (const it of (data?.items ?? []) as Record<string, any>[]) {
         const n = String(it?.item_data?.name ?? "").trim().toLowerCase();
@@ -356,11 +375,11 @@ async function cateringNames(): Promise<string[] | null> {
       cursor = data?.cursor || undefined;
     } while (cursor && names.length < 2000);
     names.sort((a, b) => b.length - a.length);
-    _cateringNames = { names, at: Date.now() };
+    _catNames[key] = { names, at: Date.now() };
     return names;
   } catch (_e) {
     // Square unreachable: fall back to the last list we had, or none at all.
-    return _cateringNames?.names ?? null;
+    return _catNames[key]?.names ?? null;
   }
 }
 
@@ -609,7 +628,10 @@ async function feed(body: Record<string, unknown>) {
     .filter((p) => !loc || !p.loc_slug || String(p.loc_slug) === loc);
   const photos = await formPhotoLinks(pre.map((p) => p.form_photo_path).filter(Boolean) as string[]);
 
-  const catNames = await cateringNames();
+  const [catNames, spNames] = await Promise.all([cateringNames(), specialNames()]);
+  const isSpecial = (items: { name?: string }[] | null | undefined) =>
+    (items ?? []).some((i) => ALWAYS_SHOW_NAME.test(String(i?.name ?? ""))) ||
+    (spNames ? isCateringOrder(items, spNames) : false);
   // A broken lead query must never take the rest of the calendar down with it.
   const beo = await beoLeads(from, to, loc)
     .catch(() => ({ rows: [] as ReturnType<typeof feedRow>[], orderIds: new Set<string>() }));
@@ -642,7 +664,7 @@ async function feed(body: Record<string, unknown>) {
       .map((r) => ({ r, cat: catNames ? isCateringOrder(r.items, catNames) : false }))
       // No category list (Square down, nothing cached): show everything rather
       // than silently dropping catering orders.
-      .filter(({ r, cat }) => !catNames || cat || shopMinutes(r.fulfill_at) <= NOON_MINUTES)
+      .filter(({ r, cat }) => !catNames || cat || isSpecial(r.items) || shopMinutes(r.fulfill_at) <= NOON_MINUTES)
       .map(({ r, cat }) =>
       feedRow({
         at: r.fulfill_at,
