@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#ffffff" />
+<title>GREYS · Wine Order</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<style>
+/* ══════════════════════════════════════════════════════════════════
+   GREYS WINE ORDER — weekly count sheet.
+   Tuesday: the wine-orders cron pulls last week's Square sales and sets a
+   target per wine. Count what's on the shelf here, check the order, then
+   "Text the reps" sends each distributor rep only their own lines.
+   Phone-first: you count standing at the wine fridge.
+   ══════════════════════════════════════════════════════════════════ */
+:root{
+  --paper:#ffffff; --cream:#faf7f0; --gold:#E0A21C; --gold-soft:#f7e9c8;
+  --wax:#A52B1E; --green:#0a7a52; --ink:#141414; --sub:#6a6a6a;
+  --line:#dcdcdc; --line-soft:#ededed; --r:3px; --tap:48px;
+  /* the colour of what's in the glass, used as each row's edge */
+  --k-house:#b9a27a; --k-bubbles:#e6c65a; --k-rose:#e79aa6; --k-white:#e8dc8f; --k-red:#7d1f2c; --k-other:#bdbdbd;
+}
+*{ box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; background:var(--paper); color:var(--ink); font-size:16px; -webkit-text-size-adjust:100%; }
+h1,h2,h3{ font-family:'Archivo',sans-serif; }
+button,input,select{ font-family:inherit; font-size:inherit; color:inherit; }
+button{ cursor:pointer; background:none; border:none; touch-action:manipulation; }
+:focus-visible{ outline:3px solid var(--gold); outline-offset:2px; }
+.hide{ display:none !important; }
+.btn{ min-height:var(--tap); padding:0 18px; border:1px solid var(--line); border-radius:var(--r); background:#fff; font-weight:700; font-size:.92rem; display:inline-flex; align-items:center; justify-content:center; gap:8px; }
+.btn[disabled]{ opacity:.45; pointer-events:none; }
+.btn-gold{ background:var(--gold); border-color:var(--gold); color:#161616; }
+.btn-dark{ background:var(--ink); border-color:var(--ink); color:#fff; }
+.btn-sm{ min-height:38px; padding:0 12px; font-size:.84rem; }
+input.txt, select.txt{ width:100%; min-height:var(--tap); padding:10px 12px; border:1px solid var(--line); border-radius:var(--r); background:#fff; font-size:1rem; }
+input.txt:focus, select.txt:focus{ outline:none; border-color:var(--gold); box-shadow:0 0 0 3px var(--gold-soft); }
+.fld{ display:block; }
+.fld > span{ display:block; font-size:.78rem; color:var(--sub); font-weight:600; margin-bottom:5px; }
+.muted{ color:var(--sub); }
+
+/* lock */
+.lock{ min-height:100vh; display:flex; align-items:center; justify-content:center; background:var(--cream); padding:24px; }
+.lock-card{ width:400px; max-width:100%; background:#fff; border:1px solid var(--line); border-top:5px solid var(--gold); border-radius:var(--r); padding:32px 28px; text-align:center; }
+.lock-card h1{ font-size:1.6rem; font-weight:900; letter-spacing:-.5px; }
+.lock-card p{ font-size:.9rem; color:var(--sub); margin:12px 0 18px; }
+.lock-err{ min-height:22px; font-size:.86rem; color:var(--wax); margin:10px 0 4px; }
+
+/* shell */
+.bar{ position:sticky; top:0; z-index:20; background:#fff; border-bottom:3px solid var(--gold); padding:10px 16px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.brand{ font-family:'Archivo',sans-serif; font-weight:900; font-size:1.2rem; letter-spacing:-.4px; margin-right:auto; }
+.brand a{ color:inherit; text-decoration:none; }
+.bar select{ min-height:40px; padding:0 10px; border:1px solid var(--line); border-radius:var(--r); background:#fff; font-weight:700; }
+.tabs{ display:flex; gap:4px; padding:0 16px; border-bottom:1px solid var(--line-soft); background:#fff; overflow-x:auto; }
+.tab{ min-height:46px; padding:0 14px; font-weight:700; font-size:.92rem; color:var(--sub); border-bottom:3px solid transparent; white-space:nowrap; }
+.tab[aria-selected="true"]{ color:var(--ink); border-bottom-color:var(--ink); }
+main{ max-width:880px; margin:0 auto; padding:18px 16px 140px; }
+
+/* week header */
+.week{ display:flex; align-items:flex-end; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
+.week h2{ font-size:1.5rem; font-weight:900; letter-spacing:-.5px; line-height:1.15; }
+.week .meta{ font-size:.88rem; color:var(--sub); margin-top:4px; }
+.status{ display:inline-block; padding:3px 10px; border-radius:20px; font-size:.75rem; font-weight:700; background:var(--gold-soft); color:#7a5300; margin-left:6px; vertical-align:middle; }
+.status.sent{ background:#e2f4ec; color:var(--green); }
+.how{ font-size:.86rem; color:var(--sub); background:var(--cream); border-radius:var(--r); padding:10px 12px; margin-bottom:16px; line-height:1.45; }
+
+/* count list */
+.group{ margin-top:22px; }
+.group h3{ font-size:1rem; font-weight:800; margin-bottom:6px; display:flex; justify-content:space-between; align-items:baseline; }
+.group h3 small{ font-family:'Inter',sans-serif; font-weight:600; font-size:.8rem; color:var(--sub); }
+.row{ display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px 14px; align-items:center; padding:12px 12px 12px 16px; border:1px solid var(--line-soft); border-left:6px solid var(--k,#ccc); border-radius:var(--r); margin-bottom:8px; background:#fff; }
+.row.needs{ background:#fffcf3; }
+.wname{ font-weight:700; line-height:1.25; }
+.wsub{ font-size:.8rem; color:var(--sub); margin-top:3px; line-height:1.35; }
+.wsub b{ color:var(--ink); font-weight:700; }
+.norep{ color:var(--wax); font-weight:600; }
+.nums{ display:flex; gap:10px; align-items:flex-end; }
+.num{ display:flex; flex-direction:column; align-items:center; gap:3px; }
+.num label{ font-size:.7rem; color:var(--sub); font-weight:700; }
+.step{ display:flex; border:1px solid var(--line); border-radius:var(--r); overflow:hidden; }
+.step button{ width:38px; min-height:var(--tap); font-size:1.2rem; font-weight:700; background:var(--cream); }
+.step input{ width:52px; min-height:var(--tap); border:0; text-align:center; font-size:1.1rem; font-weight:700; -moz-appearance:textfield; }
+.step input::-webkit-inner-spin-button{ -webkit-appearance:none; }
+.step input:focus{ outline:none; background:var(--gold-soft); }
+.order{ width:64px; min-height:var(--tap); border:2px solid var(--ink); border-radius:var(--r); text-align:center; font-size:1.25rem; font-weight:900; font-family:'Archivo',sans-serif; }
+.order.zero{ border-color:var(--line); color:var(--sub); font-weight:700; }
+.order.over{ border-color:var(--gold); background:var(--gold-soft); }
+.tgt{ min-width:40px; text-align:center; font-size:1.1rem; font-weight:700; padding-bottom:12px; }
+
+/* footer */
+.foot{ position:fixed; left:0; right:0; bottom:0; z-index:30; background:#fff; border-top:1px solid var(--line); padding:12px 16px calc(12px + env(safe-area-inset-bottom)); }
+.foot-in{ max-width:880px; margin:0 auto; display:flex; align-items:center; gap:14px; }
+.foot .tot{ margin-right:auto; line-height:1.25; }
+.foot .tot b{ font-family:'Archivo',sans-serif; font-size:1.35rem; font-weight:900; }
+.foot .tot span{ display:block; font-size:.8rem; color:var(--sub); }
+.saved{ font-size:.78rem; color:var(--sub); }
+
+/* sheets */
+.card{ border:1px solid var(--line-soft); border-radius:var(--r); padding:14px; margin-bottom:10px; }
+.grid2{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.grid3{ display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+.wine-ed{ display:grid; grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr)); gap:8px; align-items:end; }
+.wine-ed .full{ grid-column:1 / -1; display:flex; align-items:center; gap:10px; }
+.wine-ed.off{ opacity:.55; }
+.switch{ display:inline-flex; align-items:center; gap:8px; font-size:.86rem; font-weight:600; }
+.switch input{ width:20px; height:20px; accent-color:var(--ink); }
+.filter{ display:flex; gap:8px; flex-wrap:wrap; margin:6px 0 14px; }
+.chip{ min-height:38px; padding:0 14px; border:1px solid var(--line); border-radius:20px; font-weight:600; font-size:.85rem; background:#fff; }
+.chip[aria-pressed="true"]{ background:var(--ink); color:#fff; border-color:var(--ink); }
+
+/* modal */
+.modal{ position:fixed; inset:0; z-index:50; background:rgba(20,20,20,.45); display:flex; align-items:flex-end; justify-content:center; }
+.sheet{ background:#fff; width:640px; max-width:100%; max-height:88vh; overflow:auto; border-radius:10px 10px 0 0; padding:20px 18px calc(18px + env(safe-area-inset-bottom)); }
+@media (min-width:700px){ .modal{ align-items:center; } .sheet{ border-radius:8px; } }
+.sheet h2{ font-size:1.3rem; font-weight:900; margin-bottom:4px; }
+.msg{ border:1px solid var(--line-soft); border-radius:var(--r); padding:12px; margin-top:12px; }
+.msg .to{ font-weight:700; font-size:.9rem; }
+.msg .to span{ color:var(--sub); font-weight:500; }
+.msg pre{ white-space:pre-wrap; font-family:inherit; font-size:.92rem; background:#e9f0fb; border-radius:14px 14px 14px 4px; padding:10px 12px; margin-top:8px; line-height:1.4; }
+.warn{ background:#f9e6e3; color:var(--wax); border-radius:var(--r); padding:10px 12px; font-size:.88rem; margin-top:12px; line-height:1.4; }
+.ok{ background:#e2f4ec; color:var(--green); border-radius:var(--r); padding:10px 12px; font-size:.88rem; margin-top:12px; }
+.sheet .acts{ display:flex; gap:10px; justify-content:flex-end; margin-top:16px; }
+.toast{ position:fixed; left:50%; bottom:96px; transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 16px; border-radius:var(--r); font-size:.9rem; z-index:60; max-width:90vw; }
+.empty{ text-align:center; padding:40px 16px; color:var(--sub); }
+.empty .btn{ margin-top:14px; }
+
+@media (max-width:560px){
+  .row{ grid-template-columns:1fr; }
+  .nums{ justify-content:space-between; }
+  .wine-ed{ grid-template-columns:1fr 1fr; }
+  .wine-ed > :first-child{ grid-column:1 / -1; }
+  .grid3{ grid-template-columns:1fr 1fr; }
+}
+@media (prefers-reduced-motion:no-preference){ .toast{ animation:pop .18s ease-out; } @keyframes pop{ from{ opacity:0; transform:translate(-50%,6px); } } }
+</style>
+</head>
+<body>
+
+<!-- sign in -->
+<section class="lock hide" id="lock">
+  <div class="lock-card">
+    <h1>Wine order</h1>
+    <p>Sign in with the manager password.</p>
+    <input class="txt" id="pw" type="password" autocomplete="current-password" placeholder="Manager password" style="text-align:center">
+    <div class="lock-err" id="lockErr"></div>
+    <button class="btn btn-gold" id="signin" style="width:100%">Unlock</button>
+  </div>
+</section>
+
+<div id="app" class="hide">
+  <header class="bar">
+    <div class="brand"><a href="manager.html">GREYS</a> wine order</div>
+    <select id="locSel" aria-label="Location">
+      <option value="memphis">Memphis</option>
+      <option value="nashville">Nashville</option>
+    </select>
+    <select id="runSel" aria-label="Week"></select>
+  </header>
+  <nav class="tabs" role="tablist">
+    <button class="tab" role="tab" data-tab="count" aria-selected="true">Count &amp; order</button>
+    <button class="tab" role="tab" data-tab="reps">Reps</button>
+    <button class="tab" role="tab" data-tab="wines">Wines</button>
+    <button class="tab" role="tab" data-tab="settings">Settings</button>
+  </nav>
+
+  <main>
+    <section id="tab-count"></section>
+    <section id="tab-reps" class="hide"></section>
+    <section id="tab-wines" class="hide"></section>
+    <section id="tab-settings" class="hide"></section>
+  </main>
+
+  <footer class="foot" id="foot">
+    <div class="foot-in">
+      <div class="tot"><b id="totBtl">0 bottles</b><span id="totSub"></span></div>
+      <span class="saved" id="saved"></span>
+      <button class="btn btn-dark" id="review">Review &amp; text reps</button>
+    </div>
+  </footer>
+</div>
+
+<div class="modal hide" id="modal" role="dialog" aria-modal="true"><div class="sheet" id="sheet"></div></div>
+
+<script>
+(function(){
+'use strict';
+const SB_URL = 'https://vdvtrevhqalmjwhjhjug.supabase.co';
+const SB_KEY = 'sb_publishable_LnlevWReed7K8cFk_f_Mxg_UywktQ5_';
+const FN = SB_URL + '/functions/v1/wine-orders';
+const MANAGER_EMAIL = 'manager@greyscheese.com';
+const sb = window.supabase.createClient(SB_URL, SB_KEY);
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const KINDS = [['house','House'],['bubbles','Bubbles'],['rose','Rosé'],['white','White'],['red','Red'],['other','Other']];
+const kindName = k => (KINDS.find(x => x[0] === k) || KINDS[5])[1];
+const fmtD = iso => { const d = new Date(iso + 'T12:00:00'); return d.toLocaleDateString('en-US', { weekday:'short', month:'numeric', day:'numeric' }); };
+const n1 = v => (Math.round(Number(v || 0) * 10) / 10).toString();
+const phoneFmt = p => { const d = String(p||'').replace(/\D/g,'').slice(-10); return d.length === 10 ? `(${d.slice(0,3)}) ${d.slice(3,6)}-${d.slice(6)}` : p; };
+
+let S = null;               // state from the function
+let LOC = new URLSearchParams(location.search).get('loc') || localStorage.getItem('greys_wine_loc') || 'memphis';
+let TAB = 'count';
+let wineFilter = 'on';
+const dirty = new Map();    // wine_id -> {on_hand, order_qty}
+let saveTimer = null;
+
+function toast(t){ const el = document.createElement('div'); el.className = 'toast'; el.textContent = t; document.body.appendChild(el); setTimeout(() => el.remove(), 2600); }
+
+async function call(action, extra){
+  const { data } = await sb.auth.getSession();
+  const token = data && data.session ? data.session.access_token : '';
+  const r = await fetch(FN, { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:'Bearer ' + token, apikey: SB_KEY }, body: JSON.stringify({ action, location: LOC, ...(extra||{}) }) });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 403) { showLock(); throw new Error(j.error || 'Sign in again.'); }
+  if (!r.ok || j.error) throw new Error(j.error || ('Error ' + r.status));
+  return j;
+}
+
+/* ── sign in ─────────────────────────────────────────────── */
+function showLock(){ $('#lock').classList.remove('hide'); $('#app').classList.add('hide'); }
+async function signIn(){
+  const pw = $('#pw').value; $('#lockErr').textContent = '';
+  if (!pw) { $('#lockErr').textContent = 'Enter the manager password.'; return; }
+  $('#signin').disabled = true;
+  const { error } = await sb.auth.signInWithPassword({ email: MANAGER_EMAIL, password: pw });
+  $('#signin').disabled = false;
+  if (error) { $('#lockErr').textContent = 'That password was not accepted.'; return; }
+  $('#pw').value = ''; start();
+}
+$('#signin').onclick = signIn;
+$('#pw').addEventListener('keydown', e => { if (e.key === 'Enter') signIn(); });
+
+async function start(){
+  $('#lock').classList.add('hide'); $('#app').classList.remove('hide');
+  $('#locSel').value = LOC;
+  await load();
+}
+
+async function load(runId){
+  try { S = await call('state', runId ? { run_id: runId } : {}); }
+  catch(e){ $('#tab-count').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  dirty.clear();
+  renderRuns(); render();
+}
+
+/* ── helpers on state ─────────────────────────────────────── */
+const wineById = id => S.items.find(w => w.id === id);
+const repById = id => S.reps.find(r => r.id === id);
+function lineQty(l){
+  const d = dirty.get(l.wine_id) || {};
+  const oh = 'on_hand' in d ? d.on_hand : l.on_hand;
+  const ov = 'order_qty' in d ? d.order_qty : l.order_qty;
+  if (ov !== null && ov !== undefined && ov !== '') return Math.max(0, Number(ov));
+  return Math.max(0, Math.ceil(Number(l.target) - Number(oh || 0)));
+}
+const sent = () => S.run && S.run.status === 'sent';
+
+/* ── header week picker ──────────────────────────────────── */
+function renderRuns(){
+  const sel = $('#runSel');
+  const runs = S.runs || [];
+  sel.innerHTML = runs.length
+    ? runs.map(r => `<option value="${r.id}" ${S.run && r.id === S.run.id ? 'selected' : ''}>Week of ${fmtD(r.period_start)}${r.status === 'sent' ? ' (sent)' : ''}</option>`).join('')
+    : '<option>No weeks yet</option>';
+  sel.disabled = !runs.length;
+}
+
+function render(){
+  ['count','reps','wines','settings'].forEach(t => $('#tab-' + t).classList.toggle('hide', t !== TAB));
+  document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === TAB ? 'true' : 'false'));
+  $('#foot').classList.toggle('hide', TAB !== 'count' || !S.run);
+  ({ count: renderCount, reps: renderReps, wines: renderWines, settings: renderSettings })[TAB]();
+}
+
+/* ── COUNT ───────────────────────────────────────────────── */
+function renderCount(){
+  const el = $('#tab-count');
+  if (!S.run){
+    el.innerHTML = `<div class="empty"><h2>No count yet</h2><p>Each Tuesday morning this fills in from last week's Square sales. You can build this week's sheet now.</p><button class="btn btn-gold" id="build">Build sheet from last week's sales</button></div>`;
+    $('#build').onclick = build; return;
+  }
+  const r = S.run;
+  const lines = S.lines.slice().filter(l => wineById(l.wine_id));
+  const groups = KINDS.map(([k, label]) => ({ k, label, lines: lines.filter(l => (wineById(l.wine_id).kind || 'other') === k)
+    .sort((a,b) => b.sold_equiv - a.sold_equiv || wineById(a.wine_id).name.localeCompare(wineById(b.wine_id).name)) })).filter(g => g.lines.length);
+
+  el.innerHTML = `
+    <div class="week">
+      <div>
+        <h2>Week of ${fmtD(r.period_start)}<span class="status ${r.status}">${r.status === 'sent' ? 'Sent to reps' : 'Draft'}</span></h2>
+        <div class="meta">Sales ${fmtD(r.period_start)} to ${fmtD(r.period_end)}. Updated ${new Date(r.refreshed_at).toLocaleString('en-US',{month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'})}.</div>
+      </div>
+      ${sent() ? '' : '<button class="btn btn-sm" id="rebuild">Refresh sales</button>'}
+    </div>
+    ${sent() ? sentSummary() : `<div class="how">Count the bottles on hand. <b>Target</b> is last week's sales in bottles (glasses ÷ pours per bottle) plus a ${Math.round((Number(S.settings?.buffer||1.25)-1)*100)}% cushion. <b>Order</b> fills in as target minus on hand. Type over it to change it.</div>`}
+    ${groups.map(g => `
+      <div class="group">
+        <h3>${g.label}<small>${g.lines.reduce((s,l)=>s+lineQty(l),0)} to order</small></h3>
+        ${g.lines.map(rowHtml).join('')}
+      </div>`).join('') || '<div class="empty">No wines on the sheet. Turn some on under Wines.</div>'}`;
+
+  const rb = $('#rebuild'); if (rb) rb.onclick = build;
+  el.querySelectorAll('[data-oh]').forEach(inp => inp.addEventListener('input', () => edit(+inp.dataset.oh, 'on_hand', inp.value)));
+  el.querySelectorAll('[data-ov]').forEach(inp => inp.addEventListener('input', () => edit(+inp.dataset.ov, 'order_qty', inp.value)));
+  el.querySelectorAll('[data-step]').forEach(b => b.onclick = () => {
+    const id = +b.dataset.step, inp = el.querySelector(`[data-oh="${id}"]`);
+    const v = Math.max(0, (Number(inp.value) || 0) + Number(b.dataset.d));
+    inp.value = v; edit(id, 'on_hand', String(v));
+  });
+  totals();
+}
+
+function rowHtml(l){
+  const w = wineById(l.wine_id), rep = repById(w.rep_id);
+  const d = dirty.get(l.wine_id) || {};
+  const oh = 'on_hand' in d ? d.on_hand : (l.on_hand ?? '');
+  const ov = 'order_qty' in d ? d.order_qty : (l.order_qty ?? '');
+  const q = sent() ? (l.final_qty ?? lineQty(l)) : lineQty(l);
+  const sold = [l.glasses_sold ? `${n1(l.glasses_sold)} gl` : '', l.bottles_sold ? `${n1(l.bottles_sold)} btl` : ''].filter(Boolean).join(' + ') || 'no sales';
+  const ro = sent() ? 'disabled' : '';
+  return `
+  <div class="row ${oh === '' && !sent() ? 'needs' : ''}" style="--k:var(--k-${w.kind||'other'})" id="r${w.id}">
+    <div>
+      <div class="wname">${esc(w.name)}</div>
+      <div class="wsub">Sold ${sold}, about <b>${n1(l.sold_equiv)} btl</b>. ${rep ? esc(rep.name) + (rep.company ? ', ' + esc(rep.company) : '') : '<span class="norep">No rep set</span>'}</div>
+    </div>
+    <div class="nums">
+      <div class="num"><label>Target</label><div class="tgt">${l.target}</div></div>
+      <div class="num"><label for="oh${w.id}">On hand</label>
+        <div class="step">
+          <button type="button" data-step="${w.id}" data-d="-1" aria-label="One fewer" ${ro}>−</button>
+          <input id="oh${w.id}" type="number" inputmode="decimal" min="0" step="0.5" data-oh="${w.id}" value="${esc(oh)}" placeholder="–" ${ro}>
+          <button type="button" data-step="${w.id}" data-d="1" aria-label="One more" ${ro}>+</button>
+        </div>
+      </div>
+      <div class="num"><label for="ov${w.id}">Order</label>
+        <input class="order ${q ? '' : 'zero'} ${ov !== '' && ov !== null ? 'over' : ''}" id="ov${w.id}" type="number" inputmode="numeric" min="0" data-ov="${w.id}" value="${ov !== '' && ov !== null ? esc(ov) : ''}" placeholder="${q}" ${ro}>
+      </div>
+    </div>
+  </div>`;
+}
+
+function sentSummary(){
+  const ok = S.sms.filter(m => m.ok).length, bad = S.sms.filter(m => !m.ok);
+  return `<div class="ok">Texted ${ok} rep${ok===1?'':'s'}${S.run.approved_at ? ' on ' + new Date(S.run.approved_at).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'}) : ''}. Counts are locked for this week.</div>` +
+    (bad.length ? `<div class="warn">${bad.length} text${bad.length===1?'':'s'} failed: ${bad.map(b => esc(b.to_phone + ' (' + b.error + ')')).join(', ')}</div>` : '');
+}
+
+function edit(id, field, val){
+  const d = dirty.get(id) || {};
+  d[field] = val === '' ? null : val;
+  dirty.set(id, d);
+  // live-update the order placeholder and group/footer totals without re-rendering inputs
+  const l = S.lines.find(x => x.wine_id === id);
+  const q = lineQty(l), ovEl = document.querySelector(`[data-ov="${id}"]`);
+  ovEl.placeholder = q;
+  ovEl.classList.toggle('zero', !q);
+  ovEl.classList.toggle('over', d.order_qty != null && d.order_qty !== '');
+  document.getElementById('r' + id).classList.toggle('needs', (('on_hand' in d) ? d.on_hand : l.on_hand) == null);
+  totals();
+  $('#saved').textContent = 'Saving…';
+  clearTimeout(saveTimer); saveTimer = setTimeout(flush, 700);
+}
+async function flush(){
+  if (!dirty.size || !S.run) return;
+  const lines = [...dirty.entries()].map(([wine_id, d]) => {
+    const l = S.lines.find(x => x.wine_id === wine_id);
+    return { wine_id, on_hand: 'on_hand' in d ? d.on_hand : l.on_hand, order_qty: 'order_qty' in d ? d.order_qty : l.order_qty };
+  });
+  try {
+    await call('save-lines', { run_id: S.run.id, lines });
+    lines.forEach(x => { const l = S.lines.find(y => y.wine_id === x.wine_id); l.on_hand = x.on_hand == null ? null : Number(x.on_hand); l.order_qty = x.order_qty == null ? null : Number(x.order_qty); });
+    dirty.clear(); $('#saved').textContent = 'Saved';
+  } catch(e){ $('#saved').textContent = 'Not saved: ' + e.message; }
+}
+function totals(){
+  if (!S.run) return;
+  const lines = S.lines.filter(l => wineById(l.wine_id));
+  const q = lines.reduce((s, l) => s + (sent() ? (l.final_qty ?? lineQty(l)) : lineQty(l)), 0);
+  const counted = lines.filter(l => { const d = dirty.get(l.wine_id) || {}; return (('on_hand' in d) ? d.on_hand : l.on_hand) != null; }).length;
+  const cost = lines.reduce((s, l) => { const w = wineById(l.wine_id); return s + (w.unit_cost ? lineQty(l) * Number(w.unit_cost) : 0); }, 0);
+  $('#totBtl').textContent = `${q} bottle${q===1?'':'s'}`;
+  $('#totSub').textContent = `${counted} of ${lines.length} counted` + (cost ? `, about $${cost.toFixed(0)}` : '');
+  $('#review').disabled = sent() || !q;
+  $('#review').textContent = sent() ? 'Sent' : 'Review & text reps';
+}
+
+async function build(){
+  const btn = $('#build') || $('#rebuild'); if (btn){ btn.disabled = true; btn.textContent = 'Pulling Square sales…'; }
+  try { await flush(); const r = await call('build-run'); S = r.state; dirty.clear(); renderRuns(); render(); toast(`Pulled ${r.orders} Square orders.`); }
+  catch(e){ toast(e.message); if (btn){ btn.disabled = false; btn.textContent = 'Try again'; } }
+}
+
+/* review + send */
+$('#review').onclick = async () => {
+  await flush();
+  const lines = S.lines.filter(l => wineById(l.wine_id));
+  const uncounted = lines.filter(l => l.on_hand == null).map(l => wineById(l.wine_id).name);
+  let p;
+  try { p = await call('approve', { run_id: S.run.id, dry_run: true }); } catch(e){ toast(e.message); return; }
+  const n = p.preview.length;
+  $('#sheet').innerHTML = `
+    <h2>Text ${n} rep${n===1?'':'s'}</h2>
+    <p class="muted">Each rep gets only their own wines.</p>
+    ${uncounted.length ? `<div class="warn">Not counted yet: ${uncounted.map(esc).join(', ')}. Those order the full target.</div>` : ''}
+    ${p.unassigned.length ? `<div class="warn">No rep for ${p.unassigned.map(esc).join(', ')}. These won't be texted. Set a rep under Wines.</div>` : ''}
+    ${p.preview.map(m => `<div class="msg"><div class="to">${esc(m.rep)} <span>${esc(phoneFmt(m.phone))}</span></div><pre>${esc(m.body)}</pre></div>`).join('') || '<div class="warn">Nothing to text — no rep has anything to order.</div>'}
+    <div class="acts"><button class="btn" id="mCancel">Back</button><button class="btn btn-gold" id="mSend" ${n ? '' : 'disabled'}>Send ${n} text${n===1?'':'s'}</button></div>`;
+  $('#modal').classList.remove('hide');
+  $('#mCancel').onclick = closeModal;
+  $('#mSend').onclick = async () => {
+    $('#mSend').disabled = true; $('#mSend').textContent = 'Sending…';
+    try {
+      const r = await call('approve', { run_id: S.run.id });
+      const bad = r.sent.filter(x => !x.ok);
+      closeModal(); await load(S.run.id);
+      toast(bad.length ? `${bad.length} text${bad.length===1?'':'s'} failed. Fix and send again.` : `Sent to ${r.sent.length} rep${r.sent.length===1?'':'s'}.`);
+    } catch(e){ toast(e.message); $('#mSend').disabled = false; $('#mSend').textContent = 'Try again'; }
+  };
+};
+function closeModal(){ $('#modal').classList.add('hide'); }
+$('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+/* ── REPS ────────────────────────────────────────────────── */
+function renderReps(){
+  const el = $('#tab-reps');
+  const count = id => S.items.filter(w => w.rep_id === id && w.active).length;
+  el.innerHTML = `
+    <div class="week"><div><h2>Distributor reps</h2><div class="meta">Approved orders are texted to these numbers.</div></div></div>
+    ${S.reps.map(r => `
+      <div class="card">
+        <div class="grid3">
+          <label class="fld"><span>Name</span><input class="txt" data-r="${r.id}" data-f="name" value="${esc(r.name)}"></label>
+          <label class="fld"><span>Company</span><input class="txt" data-r="${r.id}" data-f="company" value="${esc(r.company)}"></label>
+          <label class="fld"><span>Mobile</span><input class="txt" data-r="${r.id}" data-f="phone" type="tel" value="${esc(phoneFmt(r.phone))}"></label>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap">
+          <span class="muted" style="font-size:.85rem;margin-right:auto">${count(r.id)} wine${count(r.id)===1?'':'s'} on the sheet</span>
+          <label class="switch"><input type="checkbox" data-r="${r.id}" data-f="active" ${r.active ? 'checked' : ''}> Active</label>
+          <button class="btn btn-sm" data-save="${r.id}">Save</button>
+          <button class="btn btn-sm" data-del="${r.id}">Remove</button>
+        </div>
+      </div>`).join('')}
+    <div class="card" style="background:var(--cream)">
+      <h3 style="font-size:1rem;margin-bottom:10px">Add a rep</h3>
+      <div class="grid3">
+        <label class="fld"><span>Name</span><input class="txt" id="nrName"></label>
+        <label class="fld"><span>Company</span><input class="txt" id="nrCo" placeholder="e.g. Athens Distributing"></label>
+        <label class="fld"><span>Mobile</span><input class="txt" id="nrPh" type="tel" placeholder="901-555-0100"></label>
+      </div>
+      <button class="btn btn-gold" id="nrAdd" style="margin-top:12px">Add rep</button>
+    </div>`;
+  $('#nrAdd').onclick = async () => {
+    try { await call('save-rep', { rep: { name: $('#nrName').value, company: $('#nrCo').value, phone: $('#nrPh').value } }); toast('Rep added.'); await load(S.run && S.run.id); }
+    catch(e){ toast(e.message); }
+  };
+  el.querySelectorAll('[data-save]').forEach(b => b.onclick = async () => {
+    const id = +b.dataset.save, f = k => el.querySelector(`[data-r="${id}"][data-f="${k}"]`);
+    try { await call('save-rep', { rep: { id, name: f('name').value, company: f('company').value, phone: f('phone').value, active: f('active').checked } }); toast('Saved.'); await load(S.run && S.run.id); }
+    catch(e){ toast(e.message); }
+  });
+  el.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    const r = repById(+b.dataset.del);
+    if (!confirm(`Remove ${r.name}? Their wines will need a new rep.`)) return;
+    try { await call('delete-rep', { id: r.id }); await load(S.run && S.run.id); } catch(e){ toast(e.message); }
+  });
+}
+
+/* ── WINES ───────────────────────────────────────────────── */
+function renderWines(){
+  const el = $('#tab-wines');
+  const list = S.items.filter(w => wineFilter === 'all' ? true : wineFilter === 'on' ? w.active : wineFilter === 'norep' ? w.active && !w.rep_id : !w.active);
+  const repOpts = sel => '<option value="">No rep</option>' + S.reps.filter(r => r.active || r.id === sel).map(r => `<option value="${r.id}" ${r.id === sel ? 'selected' : ''}>${esc(r.name)}${r.company ? ' (' + esc(r.company) + ')' : ''}</option>`).join('');
+  const f = (k, lbl) => `<button class="chip" data-wf="${k}" aria-pressed="${wineFilter === k}">${lbl}</button>`;
+  el.innerHTML = `
+    <div class="week"><div><h2>Wines</h2><div class="meta">Pulled from the Square Wine category. A wine joins the sheet the first week it sells. Retail Wine stays out.</div></div>
+      <button class="btn btn-sm" id="syncSq">Check Square for new wines</button></div>
+    <div class="filter">${f('on','On the sheet')}${f('norep','Missing a rep')}${f('off','Off the sheet')}${f('all','All')}</div>
+    ${list.map(w => `
+      <div class="card wine-ed ${w.active ? '' : 'off'}" data-w="${w.id}" style="border-left:6px solid var(--k-${w.kind||'other'})">
+        <label class="fld"><span>Name on the order</span><input class="txt" data-f="name" value="${esc(w.name)}"></label>
+        <label class="fld"><span>Style</span><select class="txt" data-f="kind">${KINDS.map(([k,l]) => `<option value="${k}" ${w.kind===k?'selected':''}>${l}</option>`).join('')}</select></label>
+        <label class="fld"><span>Rep</span><select class="txt" data-f="rep_id">${repOpts(w.rep_id)}</select></label>
+        <label class="fld"><span>Pours / btl</span><input class="txt" data-f="pours_per_bottle" type="number" inputmode="decimal" value="${w.pours_per_bottle}"></label>
+        <label class="fld"><span>Min par</span><input class="txt" data-f="min_par" type="number" inputmode="numeric" value="${w.min_par}"></label>
+        <label class="fld"><span>Case size</span><input class="txt" data-f="case_size" type="number" inputmode="numeric" value="${w.case_size}"></label>
+        <label class="fld"><span>Cost / btl</span><input class="txt" data-f="unit_cost" type="number" inputmode="decimal" step="0.01" value="${w.unit_cost ?? ''}" placeholder="$"></label>
+        <div class="full"><label class="switch"><input type="checkbox" data-f="active" ${w.active ? 'checked' : ''}> On the weekly sheet</label>
+          <span class="muted" style="font-size:.78rem;margin-left:auto">Square: ${esc(w.square_name)}</span></div>
+      </div>`).join('') || '<div class="empty">Nothing here.</div>'}`;
+  el.querySelectorAll('[data-wf]').forEach(b => b.onclick = () => { wineFilter = b.dataset.wf; renderWines(); });
+  $('#syncSq').onclick = async () => { try { const r = await call('sync-catalog'); toast(r.added ? `${r.added} new wine${r.added===1?'':'s'} found (off the sheet until they sell).` : 'No new wines in Square.'); await load(S.run && S.run.id); } catch(e){ toast(e.message); } };
+  el.querySelectorAll('[data-w] [data-f]').forEach(inp => inp.addEventListener('change', async () => {
+    const id = +inp.closest('[data-w]').dataset.w, k = inp.dataset.f;
+    const val = inp.type === 'checkbox' ? inp.checked : inp.value;
+    try {
+      await call('save-item', { item: { id, [k]: val } });
+      const w = wineById(id); w[k] = k === 'rep_id' ? (val ? Number(val) : null) : (inp.type === 'number' ? (val === '' ? null : Number(val)) : val);
+      if (k === 'active' || k === 'kind') renderWines();
+      $('#saved').textContent = 'Saved';
+      toast('Saved.' + (k === 'active' && val && S.run && S.run.status !== 'sent' ? ' Tap Refresh sales on the count to add it to this week.' : ''));
+    } catch(e){ toast(e.message); }
+  }));
+}
+
+/* ── SETTINGS ────────────────────────────────────────────── */
+function renderSettings(){
+  const s = S.settings || {};
+  $('#tab-settings').innerHTML = `
+    <div class="week"><div><h2>Settings</h2><div class="meta">For ${LOC === 'memphis' ? 'Memphis' : 'Nashville'}.</div></div></div>
+    <div class="card">
+      <label class="fld"><span>Text me when the count is ready (every Tuesday around 6 am)</span><input class="txt" id="stPhone" type="tel" value="${esc(phoneFmt(s.notify_phone || ''))}" placeholder="Your mobile"></label>
+      <div class="grid2" style="margin-top:12px">
+        <label class="fld"><span>Cushion over last week's sales</span>
+          <select class="txt" id="stBuf">${[1,1.1,1.25,1.5,1.75,2].map(v => `<option value="${v}" ${Number(s.buffer)===v?'selected':''}>${v===1?'None (exactly last week)':'+' + Math.round((v-1)*100) + '%'}</option>`).join('')}</select></label>
+        <label class="fld"><span>Sign the rep texts as</span><input class="txt" id="stSign" value="${esc(s.sign_off || '')}"></label>
+      </div>
+      <button class="btn btn-gold" id="stSave" style="margin-top:14px">Save settings</button>
+    </div>`;
+  $('#stSave').onclick = async () => {
+    try { await call('save-settings', { settings: { notify_phone: $('#stPhone').value, buffer: $('#stBuf').value, sign_off: $('#stSign').value } }); toast('Settings saved.'); await load(S.run && S.run.id); }
+    catch(e){ toast(e.message); }
+  };
+}
+
+/* ── wiring ──────────────────────────────────────────────── */
+document.querySelectorAll('.tab').forEach(b => b.onclick = async () => { await flush(); TAB = b.dataset.tab; render(); });
+$('#locSel').onchange = async e => { await flush(); LOC = e.target.value; try{ localStorage.setItem('greys_wine_loc', LOC); }catch(_){} await load(); };
+$('#runSel').onchange = async e => { await flush(); await load(+e.target.value); };
+window.addEventListener('beforeunload', () => { if (dirty.size) flush(); });
+
+(async () => {
+  const { data } = await sb.auth.getSession();
+  if (data && data.session) start(); else showLock();
+})();
+})();
+</script>
+</body>
+</html>

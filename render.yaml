@@ -23,6 +23,9 @@ services:
         source: /labels
         destination: /labels.html
       - type: rewrite
+        source: /wine
+        destination: /wine.html
+      - type: rewrite
         source: /privacy
         destination: /privacy.html
       - type: rewrite
@@ -56,6 +59,9 @@ services:
       - type: rewrite
         source: /labels
         destination: /labels.html
+      - type: rewrite
+        source: /wine
+        destination: /wine.html
       - type: rewrite
         source: /privacy
         destination: /privacy.html
