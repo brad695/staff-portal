@@ -1,0 +1,472 @@
+// wine-orders: weekly wine count + order sheet for the dine-in wine list.
+//
+// HOW IT WORKS
+//   Every Tuesday a pg_cron job calls {action:"weekly"}. For each location that
+//   has wines set up it:
+//     1. syncs the Square "Wine" category (Wine / Wine GLS / Wine BTL — never
+//        Retail Wine) into wine_items,
+//     2. sums last week's sales (Tue 00:00 -> Mon 23:59, Central) from completed
+//        Square orders, minus returns: glasses and bottles per wine,
+//     3. sets each wine's target = max(min_par, ceil(bottles_equiv * buffer)),
+//        where bottles_equiv = bottles + glasses / pours_per_bottle,
+//     4. saves it as a draft run and texts the location's notify_phone a link.
+//   The manager counts on wine.html (on_hand), can override any order qty, then
+//   approves. Approve texts each distributor rep ONLY their own lines.
+//
+// AUTH
+//   cron: { secret: app_secrets.cc_cron_secret } -> action "weekly" only.
+//   everything else: a signed-in portal admin (is_app_admin), same as the console.
+//
+// Actions: state, sync-catalog, build-run, save-lines, approve, save-rep,
+//          delete-rep, save-item, save-settings, weekly
+//
+// Secrets used: SQUARE_ACCESS_TOKEN, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM.
+
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (obj: unknown, status = 200) =>
+  new Response(JSON.stringify(obj), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const admin = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+const SQUARE_VERSION = "2025-01-23";
+const SQUARE_BASE = "https://connect.squareup.com";
+const PAGE_URL = "https://staff.greyscheese.com/wine.html";
+const TZ = "America/Chicago";
+
+// Square categories that make up the dine-in wine list (Retail Wine is excluded on purpose).
+const WINE_CATEGORY_IDS = [
+  "AMOCXSALVCYH6N52ZDPVZWTQ", // Wine
+  "EXP6VEBKROIUFJ6ZEOS3KQSQ", // Wine GLS
+  "K3ZHA4M5HMDXVB6BCKEEP3F4", // Wine BTL
+];
+const LOCATIONS = ["memphis", "nashville", "franklin"];
+
+// ---------- Square ----------
+async function square(path: string, body?: unknown) {
+  const token = Deno.env.get("SQUARE_ACCESS_TOKEN");
+  if (!token) throw new Error("SQUARE_ACCESS_TOKEN not set");
+  const res = await fetch(SQUARE_BASE + path, {
+    method: body ? "POST" : "GET",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Square-Version": SQUARE_VERSION },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const errs = (data as any)?.errors;
+    throw new Error(Array.isArray(errs) ? errs.map((e: any) => e.detail || e.code).join("; ") : `Square ${res.status}`);
+  }
+  return data as any;
+}
+
+async function squareLocationId(slug: string): Promise<string> {
+  const data = await square("/v2/locations");
+  const loc = (data.locations ?? []).find((l: any) => l.status === "ACTIVE" && String(l.name).toLowerCase().includes(slug));
+  if (!loc) throw new Error(`No Square location matches "${slug}"`);
+  return loc.id;
+}
+
+const GLASS_RE = /\b(glass|gls|pour)\b/i;
+const BOTTLE_RE = /\b(bottle|btl|btb)\b/i;
+// Mixed drinks and fees that live in the Wine category but aren't bottles we stock by count.
+const NOT_WINE_RE = /corkage|sangria|mimosa|bellini|spritz|drink special|flight|gift/i;
+type VarInfo = { itemId: string; variantKey: string; unit: "glass" | "bottle" };
+
+// Wine items at a location, with each variation mapped to (item, variant_key, glass|bottle).
+async function squareWines(locId: string) {
+  const items: any[] = [];
+  let cursor: string | undefined;
+  do {
+    const data = await square("/v2/catalog/search-catalog-items", {
+      category_ids: WINE_CATEGORY_IDS,
+      enabled_location_ids: [locId],
+      limit: 100,
+      ...(cursor ? { cursor } : {}),
+    });
+    items.push(...(data.items ?? []));
+    cursor = data.cursor;
+  } while (cursor);
+
+  const varMap: Record<string, VarInfo> = {};
+  const wines: { square_item_id: string; variant_key: string; square_name: string }[] = [];
+  const seen = new Set<string>();
+  for (const it of items) {
+    if (it.is_deleted) continue;
+    const name = String(it.item_data?.name ?? "").trim();
+    if (NOT_WINE_RE.test(name)) continue;
+    const vars: any[] = it.item_data?.variations ?? [];
+    for (const v of vars) {
+      const vn = String(v.item_variation_data?.name ?? "").trim();
+      if (/per lb/i.test(vn)) continue;
+      // "Glass"/"Bottle"/"Regular" = the item itself. Anything else names its own wine,
+      // e.g. Quadrum: "White" (glass) + "White Bottle" (bottle) -> one wine "Quadrum - White".
+      const key = /^regular$/i.test(vn) ? "" : vn.replace(/\b(glass|gls|pour|bottle|btl|btb)\b/gi, "").replace(/\s+/g, " ").trim();
+      const unit: "glass" | "bottle" = BOTTLE_RE.test(vn) || (!GLASS_RE.test(vn) && vars.length === 1 && BOTTLE_RE.test(name)) ? "bottle" : "glass";
+      varMap[v.id] = { itemId: it.id, variantKey: key, unit };
+      const k = it.id + "|" + key;
+      if (!seen.has(k)) {
+        seen.add(k);
+        wines.push({ square_item_id: it.id, variant_key: key, square_name: key ? `${name} - ${key}` : name });
+      }
+    }
+  }
+  return { wines, varMap };
+}
+
+function guessKind(n: string): string {
+  const s = n.toLowerCase();
+  if (/quadrum|house/.test(s)) return "house";
+  if (/sparkl|bubbl|brut|cava|prosecco|champagne|cr[eé]mant|blanc de noir|petit royal|p[eé]t-?nat/.test(s)) return "bubbles";
+  if (/ros[eé]/.test(s)) return "rose";
+  if (/chardonnay|sauvignon blanc|aligot|malvasia|grillo|riesling|pinot gri|white|blanc|muscadet|vermentino|chenin|albari/.test(s)) return "white";
+  if (/pinot noir|cabernet|syrah|merlot|mondeuse|montepulciano|red|rosso|tempranillo|malbec|zin|gamay|sangiovese|nebbiolo|grenache/.test(s)) return "red";
+  return "other";
+}
+
+async function syncCatalog(slug: string) {
+  const locId = await squareLocationId(slug);
+  const { wines } = await squareWines(locId);
+  const { data: existing } = await admin.from("wine_items").select("id,square_item_id,variant_key").eq("location", slug);
+  const have = new Set((existing ?? []).map((r: any) => r.square_item_id + "|" + r.variant_key));
+  let added = 0;
+  for (const w of wines) {
+    const key = w.square_item_id + "|" + w.variant_key;
+    if (have.has(key)) {
+      await admin.from("wine_items").update({ square_name: w.square_name })
+        .eq("location", slug).eq("square_item_id", w.square_item_id).eq("variant_key", w.variant_key);
+    } else {
+      // new wines start off the sheet; a sale (or the manager) switches them on
+      await admin.from("wine_items").insert({ location: slug, ...w, name: w.square_name, kind: guessKind(w.square_name), active: false });
+      added++;
+    }
+  }
+  return { found: wines.length, added };
+}
+
+// ---------- dates (Central) ----------
+function chicagoToday(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+const addDays = (iso: string, n: number) => {
+  const d = new Date(iso + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+function chicagoMidnight(iso: string): string {
+  // offset at noon that day ("GMT-6" / "GMT-5")
+  const part = new Intl.DateTimeFormat("en-US", { timeZone: TZ, timeZoneName: "shortOffset" })
+    .formatToParts(new Date(iso + "T18:00:00Z")).find((p) => p.type === "timeZoneName")?.value ?? "GMT-6";
+  const m = part.match(/GMT([+-])(\d+)/);
+  const off = m ? `${m[1]}${m[2].padStart(2, "0")}:00` : "-06:00";
+  return `${iso}T00:00:00${off}`;
+}
+// The Tue-Mon week that ended before the most recent Tuesday (today included).
+function lastWeek(): { start: string; end: string } {
+  const today = chicagoToday();
+  const dow = new Date(today + "T12:00:00Z").getUTCDay(); // 0 Sun .. 2 Tue
+  const thisTue = addDays(today, -((dow - 2 + 7) % 7));
+  return { start: addDays(thisTue, -7), end: addDays(thisTue, -1) };
+}
+
+// ---------- sales ----------
+async function salesFor(slug: string, start: string, end: string) {
+  const locId = await squareLocationId(slug);
+  const { varMap } = await squareWines(locId);
+  const tally: Record<string, { glasses: number; bottles: number }> = {};
+  const add = (catId: string | undefined, qty: number) => {
+    const v = catId ? varMap[catId] : undefined;
+    if (!v || !qty) return;
+    const k = v.itemId + "|" + v.variantKey;
+    tally[k] ??= { glasses: 0, bottles: 0 };
+    if (v.unit === "bottle") tally[k].bottles += qty; else tally[k].glasses += qty;
+  };
+  let cursor: string | undefined, orders = 0;
+  do {
+    const data = await square("/v2/orders/search", {
+      location_ids: [locId],
+      limit: 500,
+      ...(cursor ? { cursor } : {}),
+      query: {
+        filter: {
+          state_filter: { states: ["COMPLETED"] },
+          date_time_filter: { closed_at: { start_at: chicagoMidnight(start), end_at: chicagoMidnight(addDays(end, 1)) } },
+        },
+        sort: { sort_field: "CLOSED_AT", sort_order: "ASC" },
+      },
+    });
+    for (const o of data.orders ?? []) {
+      orders++;
+      for (const li of o.line_items ?? []) add(li.catalog_object_id, Number(li.quantity) || 0);
+      for (const r of o.returns ?? []) for (const li of r.return_line_items ?? []) add(li.catalog_object_id, -(Number(li.quantity) || 0));
+    }
+    cursor = data.cursor;
+  } while (cursor);
+  return { tally, orders };
+}
+
+async function buildRun(slug: string, period?: { start: string; end: string }) {
+  const p = period ?? lastWeek();
+  await syncCatalog(slug);
+  const { tally, orders } = await salesFor(slug, p.start, p.end);
+  // anything that sold last week belongs on the sheet
+  const { data: all } = await admin.from("wine_items").select("id,square_item_id,variant_key,active,auto_off").eq("location", slug);
+  const wake = (all ?? []).filter((w: any) => !w.active && !w.auto_off && (tally[w.square_item_id + "|" + w.variant_key]?.glasses || tally[w.square_item_id + "|" + w.variant_key]?.bottles));
+  if (wake.length) await admin.from("wine_items").update({ active: true }).in("id", wake.map((w: any) => w.id));
+  const [{ data: items }, { data: settings }] = await Promise.all([
+    admin.from("wine_items").select("*").eq("location", slug).eq("active", true),
+    admin.from("wine_settings").select("*").eq("location", slug).maybeSingle(),
+  ]);
+  const buffer = Number(settings?.buffer ?? 1.25);
+
+  const { data: run, error } = await admin.from("wine_runs")
+    .upsert({ location: slug, period_start: p.start, period_end: p.end, refreshed_at: new Date().toISOString() }, { onConflict: "location,period_start" })
+    .select().single();
+  if (error) throw new Error(error.message);
+  if (run.status === "sent") return { run, orders, note: "Already sent — not recalculated." };
+
+  const { data: prev } = await admin.from("wine_run_lines").select("wine_id,on_hand,order_qty").eq("run_id", run.id);
+  const keep = new Map((prev ?? []).map((l: any) => [l.wine_id, l]));
+  const rows = (items ?? []).map((w: any) => {
+    const t = tally[w.square_item_id + "|" + w.variant_key] ?? { glasses: 0, bottles: 0 };
+    const equiv = Math.max(0, t.bottles + t.glasses / Math.max(1, Number(w.pours_per_bottle) || 5));
+    const target = Math.max(Number(w.min_par) || 0, Math.ceil(equiv * buffer - 1e-9));
+    const k = keep.get(w.id) as any;
+    return {
+      run_id: run.id, wine_id: w.id,
+      glasses_sold: Math.round(t.glasses * 100) / 100, bottles_sold: Math.round(t.bottles * 100) / 100, sold_equiv: Math.round(equiv * 100) / 100,
+      target, on_hand: k?.on_hand ?? null, order_qty: k?.order_qty ?? null,
+    };
+  });
+  if (rows.length) {
+    const { error: e2 } = await admin.from("wine_run_lines").upsert(rows, { onConflict: "run_id,wine_id" });
+    if (e2) throw new Error(e2.message);
+  }
+  return { run, orders, wines: rows.length };
+}
+
+// ---------- SMS ----------
+function e164(p: unknown): string {
+  const raw = String(p ?? "").trim();
+  const d = raw.replace(/\D/g, "");
+  if (raw.startsWith("+")) return /^\d{8,15}$/.test(d) ? "+" + d : "";
+  if (d.length === 10) return "+1" + d;
+  if (d.length === 11 && d.startsWith("1")) return "+" + d;
+  return "";
+}
+async function sendSMS(to: string, body: string): Promise<{ ok: boolean; error: string; phone: string }> {
+  const sid = Deno.env.get("TWILIO_ACCOUNT_SID") ?? "", tok = Deno.env.get("TWILIO_AUTH_TOKEN") ?? "", from = Deno.env.get("TWILIO_FROM") ?? "";
+  const phone = e164(to);
+  if (!phone) return { ok: false, error: "bad phone number", phone: to };
+  if (!sid || !tok || !from) return { ok: false, error: "Twilio not configured", phone };
+  const params = new URLSearchParams({ To: phone, Body: body.slice(0, 1500) });
+  if (/^MG[0-9a-fA-F]{32}$/.test(from)) params.set("MessagingServiceSid", from); else params.set("From", from);
+  try {
+    const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
+      method: "POST",
+      headers: { Authorization: "Basic " + btoa(`${sid}:${tok}`), "Content-Type": "application/x-www-form-urlencoded" },
+      body: params.toString(),
+    });
+    if (r.ok) return { ok: true, error: "", phone };
+    const d = await r.json().catch(() => ({}));
+    return { ok: false, error: String((d as any).message || r.status), phone };
+  } catch (e) {
+    return { ok: false, error: String((e as Error)?.message ?? e), phone };
+  }
+}
+
+const finalQty = (l: any) =>
+  l.order_qty != null ? Math.max(0, Number(l.order_qty)) : Math.max(0, Math.ceil(Number(l.target) - Number(l.on_hand ?? 0)));
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const mdy = (iso: string) => { const [, m, d] = iso.split("-"); return `${Number(m)}/${Number(d)}`; };
+
+async function approve(runId: number, by: string, dryRun: boolean) {
+  const { data: run } = await admin.from("wine_runs").select("*").eq("id", runId).maybeSingle();
+  if (!run) throw new Error("Run not found");
+  if (run.status === "sent" && !dryRun) throw new Error("This order was already sent.");
+  const [{ data: lines }, { data: items }, { data: reps }, { data: settings }] = await Promise.all([
+    admin.from("wine_run_lines").select("*").eq("run_id", runId),
+    admin.from("wine_items").select("*").eq("location", run.location),
+    admin.from("wine_reps").select("*"),
+    admin.from("wine_settings").select("*").eq("location", run.location).maybeSingle(),
+  ]);
+  const wineById = new Map((items ?? []).map((w: any) => [w.id, w]));
+  const repById = new Map((reps ?? []).map((r: any) => [r.id, r]));
+  const byRep = new Map<number, { line: any; wine: any; qty: number }[]>();
+  const unassigned: string[] = [];
+  for (const l of lines ?? []) {
+    const w = wineById.get(l.wine_id);
+    if (!w) continue;
+    const qty = finalQty(l);
+    if (!qty) continue;
+    if (!w.rep_id || !repById.get(w.rep_id)?.active) { unassigned.push(w.name); continue; }
+    if (!byRep.has(w.rep_id)) byRep.set(w.rep_id, []);
+    byRep.get(w.rep_id)!.push({ line: l, wine: w, qty });
+  }
+  const shop = `GREYS ${cap(run.location)}`;
+  const messages = [...byRep.entries()].map(([repId, rows]) => {
+    const rep = repById.get(repId);
+    const list = rows.map((r) => {
+      const cs = Number(r.wine.case_size) || 12;
+      const cases = r.qty % cs === 0 ? ` (${r.qty / cs} cs)` : "";
+      return `• ${r.qty} btl ${r.wine.name}${cases}`;
+    }).join("\n");
+    const body = `Hi ${String(rep.name).split(" ")[0]}, wine order for ${shop}:\n${list}\nPlease confirm & let me know delivery day. Thanks! – ${settings?.sign_off || "GREYS"}`;
+    return { rep_id: repId, rep: rep.name, phone: rep.phone, body, lines: rows.length };
+  });
+  if (dryRun) return { preview: messages, unassigned };
+
+  const results = [];
+  for (const m of messages) {
+    const r = await sendSMS(m.phone, m.body);
+    await admin.from("wine_sms").insert({ run_id: runId, rep_id: m.rep_id, to_phone: r.phone, body: m.body, ok: r.ok, error: r.error });
+    results.push({ rep: m.rep, ok: r.ok, error: r.error });
+  }
+  for (const l of lines ?? []) {
+    const w = wineById.get(l.wine_id);
+    await admin.from("wine_run_lines").update({ final_qty: finalQty(l), rep_id: w?.rep_id ?? null }).eq("id", l.id);
+  }
+  const allOk = results.every((r) => r.ok);
+  if (allOk) await admin.from("wine_runs").update({ status: "sent", approved_at: new Date().toISOString(), approved_by: by }).eq("id", runId);
+  return { sent: results, unassigned, status: allOk ? "sent" : "draft" };
+}
+
+// ---------- state ----------
+async function state(slug: string, runId?: number) {
+  const [{ data: settings }, { data: reps }, { data: items }, { data: runs }] = await Promise.all([
+    admin.from("wine_settings").select("*").eq("location", slug).maybeSingle(),
+    admin.from("wine_reps").select("*").order("name"),
+    admin.from("wine_items").select("*").eq("location", slug).order("sort").order("name"),
+    admin.from("wine_runs").select("*").eq("location", slug).order("period_start", { ascending: false }).limit(12),
+  ]);
+  const run = runId ? (runs ?? []).find((r: any) => r.id === runId) : (runs ?? [])[0];
+  let lines: any[] = [], sms: any[] = [];
+  if (run) {
+    lines = (await admin.from("wine_run_lines").select("*").eq("run_id", run.id)).data ?? [];
+    sms = (await admin.from("wine_sms").select("*").eq("run_id", run.id).order("sent_at")).data ?? [];
+  }
+  return { settings, reps, items, runs, run: run ?? null, lines, sms, next_week: lastWeek() };
+}
+
+// ---------- auth ----------
+async function adminEmail(req: Request): Promise<string | null> {
+  const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  if (!jwt || jwt.startsWith("sb_publishable_")) return null;
+  const asUser = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: `Bearer ${jwt}` } } });
+  const { data: u } = await asUser.auth.getUser();
+  if (!u?.user) return null;
+  const { data: ok } = await asUser.rpc("is_app_admin");
+  return ok ? (u.user.email ?? "admin") : null;
+}
+async function cronOk(secret: unknown): Promise<boolean> {
+  if (!secret) return false;
+  const { data } = await admin.from("app_secrets").select("value").eq("name", "cc_cron_secret").maybeSingle();
+  return !!data?.value && data.value === String(secret);
+}
+
+const pick = (o: any, keys: string[]) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "POST only" }, 405);
+  let b: any;
+  try { b = await req.json(); } catch { return json({ error: "Invalid JSON" }, 400); }
+  const action = String(b.action ?? "");
+  const loc = LOCATIONS.includes(String(b.location)) ? String(b.location) : "memphis";
+
+  try {
+    if (action === "weekly") {
+      if (!(await cronOk(b.secret))) return json({ error: "Forbidden" }, 403);
+      const out: any[] = [];
+      for (const slug of LOCATIONS) {
+        const { count } = await admin.from("wine_items").select("id", { count: "exact", head: true }).eq("location", slug);
+        if (!count && slug !== "memphis") continue; // Memphis always runs; others once set up
+        try {
+          const r = await buildRun(slug);
+          const { data: s } = await admin.from("wine_settings").select("notify_phone").eq("location", slug).maybeSingle();
+          let texted = false;
+          if (s?.notify_phone && r.run.status !== "sent") {
+            const t = await sendSMS(s.notify_phone,
+              `🍷 Wine count is ready for GREYS ${cap(slug)} (sales ${mdy(r.run.period_start)}–${mdy(r.run.period_end)}). Count & approve: ${PAGE_URL}?loc=${slug}`);
+            texted = t.ok;
+          }
+          out.push({ slug, run: r.run.id, orders: r.orders, texted });
+        } catch (e) {
+          out.push({ slug, error: String((e as Error)?.message ?? e) });
+        }
+      }
+      return json({ ok: true, out });
+    }
+
+    const who = await adminEmail(req);
+    if (!who) return json({ error: "Not authorized — sign in on the manager console first." }, 403);
+
+    switch (action) {
+      case "state":
+        return json(await state(loc, b.run_id ? Number(b.run_id) : undefined));
+      case "sync-catalog":
+        return json(await syncCatalog(loc));
+      case "build-run": {
+        const period = b.period_start ? { start: String(b.period_start), end: addDays(String(b.period_start), 6) } : undefined;
+        const r = await buildRun(loc, period);
+        return json({ ...r, state: await state(loc, r.run.id) });
+      }
+      case "save-lines": {
+        const runId = Number(b.run_id);
+        const { data: run } = await admin.from("wine_runs").select("status").eq("id", runId).maybeSingle();
+        if (!run) return json({ error: "Run not found" }, 404);
+        if (run.status === "sent") return json({ error: "Already sent — counts are locked." }, 409);
+        for (const l of (b.lines ?? []) as any[]) {
+          const num = (v: any) => (v === "" || v == null || isNaN(Number(v)) ? null : Number(v));
+          await admin.from("wine_run_lines").update({ on_hand: num(l.on_hand), order_qty: num(l.order_qty) })
+            .eq("run_id", runId).eq("wine_id", Number(l.wine_id));
+        }
+        return json({ ok: true });
+      }
+      case "approve":
+        return json(await approve(Number(b.run_id), who, b.dry_run === true));
+      case "save-rep": {
+        const row = { name: String(b.rep?.name ?? "").trim(), company: String(b.rep?.company ?? "").trim(), phone: e164(b.rep?.phone) || String(b.rep?.phone ?? "").trim(), active: b.rep?.active !== false };
+        if (!row.name) return json({ error: "Rep needs a name" }, 400);
+        if (!e164(row.phone)) return json({ error: "That phone number doesn't look right — use 10 digits." }, 400);
+        const q = b.rep?.id ? admin.from("wine_reps").update(row).eq("id", Number(b.rep.id)) : admin.from("wine_reps").insert(row);
+        const { error } = await q;
+        if (error) return json({ error: error.message }, 500);
+        return json({ ok: true });
+      }
+      case "delete-rep": {
+        await admin.from("wine_reps").delete().eq("id", Number(b.id));
+        return json({ ok: true });
+      }
+      case "save-item": {
+        const patch = pick(b.item ?? {}, ["name", "kind", "rep_id", "pours_per_bottle", "min_par", "case_size", "unit_cost", "active", "sort"]);
+        if ("active" in patch) { patch.active = patch.active === true; patch.auto_off = !patch.active; }
+        if ("rep_id" in patch) patch.rep_id = patch.rep_id ? Number(patch.rep_id) : null;
+        for (const k of ["pours_per_bottle", "min_par", "case_size", "sort"]) if (k in patch) patch[k] = Number(patch[k]) || (k === "pours_per_bottle" ? 5 : k === "case_size" ? 12 : 0);
+        if ("unit_cost" in patch) patch.unit_cost = patch.unit_cost === "" || patch.unit_cost == null ? null : Number(patch.unit_cost);
+        const { error } = await admin.from("wine_items").update(patch).eq("id", Number(b.item?.id));
+        if (error) return json({ error: error.message }, 500);
+        return json({ ok: true });
+      }
+      case "save-settings": {
+        const s = b.settings ?? {};
+        const row: any = { location: loc, updated_at: new Date().toISOString() };
+        if ("buffer" in s) row.buffer = Math.min(4, Math.max(0.5, Number(s.buffer) || 1.25));
+        if ("notify_phone" in s) row.notify_phone = s.notify_phone ? (e164(s.notify_phone) || "") : "";
+        if ("sign_off" in s) row.sign_off = String(s.sign_off ?? "").slice(0, 60);
+        const { error } = await admin.from("wine_settings").upsert(row);
+        if (error) return json({ error: error.message }, 500);
+        return json({ ok: true });
+      }
+      default:
+        return json({ error: `Unknown action "${action}"` }, 400);
+    }
+  } catch (e) {
+    return json({ error: String((e as Error)?.message ?? e) }, 500);
+  }
+});
