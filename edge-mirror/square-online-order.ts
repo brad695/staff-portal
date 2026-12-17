@@ -1037,7 +1037,9 @@ function buildOrder(e: Env, m: Menu, lines: Line[], pickup: Pickup | null, cust:
     if (pickup.asap) details.prep_time_duration = `PT${RULES.asap_minutes}M`;
     else {
       details.pickup_at = new Date(pickup.ms).toISOString();
-      if (!catering) details.prep_time_duration = "PT30M"; // catering prints at payment
+      // No prep time = ticket prints at payment. Catering always; Nashville for every order (Maverick, 2026-12-17).
+      // Memphis keeps printing 30 min before pickup.
+      if (!catering && m.shop !== "nashville") details.prep_time_duration = "PT30M";
     }
     order.fulfillments = [{ type: "PICKUP", state: "PROPOSED", pickup_details: details }];
     order.ticket_name = `${cust.first} ${cust.last.slice(0, 1)}`.trim().slice(0, 30);
