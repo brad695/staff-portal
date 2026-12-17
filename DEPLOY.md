@@ -69,13 +69,14 @@ Staff add their own mobile number on **schedule.html → Notifications** (stored
 
 If Twilio secrets are missing, everything still works — texts are just skipped. **US compliance:** a regular local number needs A2P 10DLC registration (or use a verified toll-free number) before carriers reliably deliver; trial accounts can only text verified numbers.
 
-## Wine order (weekly count → rep texts)
+## Wine order (running inventory → rep texts)
 
-**Page:** `wine.html` (manager sign-in; linked from the console's **Links** menu as *Wine Order*). **Function:** `wine-orders`. **Tables:** `wine_settings`, `wine_reps`, `wine_items`, `wine_runs`, `wine_run_lines`, `wine_sms` (service-role only). SQL: `supabase/sql/2026-12-16_wine_orders.sql`.
+**Page:** `wine.html` (manager sign-in; Wine Order tile on the portal home, and the console's **Links** menu). **Function:** `wine-orders` (verify_jwt off; checks the sign-in itself). **Tables:** `wine_settings`, `wine_reps`, `wine_items`, `wine_runs`, `wine_run_lines`, `wine_sms` (service-role only). SQL: `supabase/sql/2026-12-16_wine_orders.sql`, `supabase/sql/2026-12-17_wine_running_inventory.sql`.
 
-- **Every Tuesday ~6am Central** the `wine-orders-weekly` pg_cron job builds that week's sheet: it syncs the Square **Wine** category (Wine / Wine GLS / Wine BTL — never Retail Wine), totals last week's completed Square sales (Tue–Mon, returns subtracted), and sets a **target** per wine = last week's bottles (glasses ÷ pours per bottle, default 5) × the cushion (default +25%), or the wine's **min par** if higher. If Settings has a mobile number, it texts a link to count.
-- **Count & order:** enter what's on hand; **Order** = target − on hand (type over it to change). Counts autosave.
-- **Review & text reps** shows every text first; **Send** texts each distributor rep only their own wines (Twilio, same `TWILIO_*` secrets). The week then locks as *Sent*. Every text is logged in `wine_sms`.
+- **Every Tuesday 11am Central** (17:00 UTC, so noon during daylight time) the `wine-orders-weekly` pg_cron job builds that week's sheet. It syncs the Square **Wine** category (Wine / Wine GLS / Wine BTL, never Retail Wine) and totals last week's completed Square sales (Tue–Mon, returns subtracted): glasses, bottles and **wine flights** by colour. If Settings has a mobile number, it texts a link.
+- **No weekly count.** On hand carries forward: last week's on hand + what was ordered − bottles used (bottles + glasses ÷ pours per bottle + the wine's flight share). **Target** = bottles used × the cushion (default +25%), or **min par** if higher. **Order** = target − on hand (type over it to change). A wine with no history needs **one count** to start; after that a count is optional and only fixes drift.
+- **Flights:** Square says how many white / rosé / red flights sold; the manager taps which wines were poured that week. Each flight (6 oz, set in Settings) is split evenly across them. Picks carry over until changed.
+- **Review order** shows every text first. **Send** texts each distributor rep only their own wines (Twilio, same `TWILIO_*` secrets). **Mark ordered, no texts** is for orders placed another way. Either way the week locks, and next week starts from it. Every text is logged in `wine_sms`.
 - **Wines:** new Square wines arrive off the sheet and switch on the first week they sell. Set each wine's rep, display name (what the rep sees), style, pours per bottle, min par, case size, cost. Turning a wine off keeps it off.
 - **Reps:** name, company, mobile.
 
