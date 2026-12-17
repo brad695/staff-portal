@@ -607,7 +607,7 @@ function renderSettings(){
   $('#tab-settings').innerHTML = `
     <div class="week"><div><h2>Settings</h2><div class="meta">For ${LOC === 'memphis' ? 'Memphis' : 'Nashville'}.</div></div></div>
     <div class="card">
-      <label class="fld"><span>Text me when the order is ready (every Tuesday around 6 am)</span><input class="txt" id="stPhone" type="tel" value="${esc(phoneFmt(s.notify_phone || ''))}" placeholder="Your mobile"></label>
+      <label class="fld"><span>Text me when the order is ready (every Tuesday around 11 am)</span><input class="txt" id="stPhone" type="tel" value="${esc(phoneFmt(s.notify_phone || ''))}" placeholder="Your mobile"></label>
       <div class="grid2" style="margin-top:12px">
         <label class="fld"><span>Cushion over last week's sales</span>
           <select class="txt" id="stBuf">${[1,1.1,1.25,1.5,1.75,2].map(v => `<option value="${v}" ${Number(s.buffer)===v?'selected':''}>${v===1?'None (exactly last week)':'+' + Math.round((v-1)*100) + '%'}</option>`).join('')}</select></label>

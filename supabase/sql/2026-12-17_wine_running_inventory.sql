@@ -15,3 +15,7 @@ alter table public.wine_runs
 
 alter table public.wine_settings
   add column if not exists flight_oz numeric not null default 6;    -- wine per flight: 3 pours x 2 oz
+
+-- Mav (Dec 17): build the order at 11 AM Central on Tuesdays instead of 6 AM.
+-- pg_cron runs in UTC: 17:00 UTC = 11 AM CST (noon during daylight time).
+select cron.alter_job((select jobid from cron.job where jobname = 'wine-orders-weekly'), schedule := '0 17 * * 2');
