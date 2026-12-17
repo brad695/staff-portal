@@ -1317,6 +1317,11 @@ body.home-resizing, body.home-resizing *{ cursor:nwse-resize !important; -webkit
 <!-- STUDIO (2026-11-14): the purple home tile that opens GREYS Studio, the in-house design tool (studio/index.html, manager sign-in). -->
 <style id="studio-tile">
 @media screen{
+/* WINE ORDER — wine-red card, opens wine.html */
+.dash .wg-wine{ --fg:#fff; --fg2:rgba(255,255,255,.86); --chip:rgba(255,255,255,.16); background:linear-gradient(155deg,#a3324a 0%,#7d1f2c 55%,#5a1420 100%); }
+.dash .wg-wine .wg-art{ opacity:.16; }
+.wg-wine-sub{ display:block; font-size:.8rem; font-weight:700; line-height:1.3; color:var(--fg2); }
+.dash .wg-wine .wg-foot{ margin-top:auto; }
 .dash .wg-studio{ --fg:#fff; --fg2:rgba(255,255,255,.86); --chip:rgba(255,255,255,.16); background:linear-gradient(155deg,#8b5cf6 0%,#6d28d9 55%,#4c1d95 100%); }
 .dash .wg-studio .wg-art{ opacity:.16; }
 .wg-studio-sub{ display:block; font-size:.8rem; font-weight:700; line-height:1.3; color:var(--fg2); }
@@ -1453,6 +1458,13 @@ body.home-resizing, body.home-resizing *{ cursor:nwse-resize !important; -webkit
         <span class="wg-snap-sub">Photo of a Future Order form &rarr; calendar</span>
         <span class="wg-snap-cta" aria-hidden="true"><i class="ti ti-camera"></i>Take photo</span>
         <span class="wg-foot" id="wgSnapFoot">Paper catering orders</span>
+      </button>
+      <!-- WINE ORDER: weekly wine order sheet (wine.html, manager password). Built Tuesdays from Square sales + running inventory. -->
+      <button class="wg wg-wine" id="tile-wine" style="--i:5" onclick="location.href='/wine.html'" aria-label="Wine Order: weekly wine order from Square sales" data-tile="wine" data-name="Wine Order" data-icon="ti-glass-full" data-swatch="#7d1f2c" data-ink="#ffffff">
+        <i class="ti ti-glass-full wg-art" aria-hidden="true"></i>
+        <span class="wg-head"><span class="wg-t">Wine Order</span></span>
+        <span class="wg-wine-sub">What to order this week, from Square sales</span>
+        <span class="wg-foot">Ready every Tuesday</span>
       </button>
       <button class="wg wg-stf" id="tile-stuff" style="--i:5" onclick="showView('stuff')" aria-label="Stuff to Know" data-tile="stuff" data-size-def="2x1" data-name="Stuff to Know" data-icon="ti-info-circle" data-swatch="#fff3d4" data-ink="#a16207">
         <span class="wg-head"><span class="wg-t">Stuff to Know</span><span class="wg-chip" id="wgStfN" hidden></span></span>
