@@ -19,3 +19,15 @@ alter table public.wine_settings
 -- Mav (Dec 17): build the order at 11 AM Central on Tuesdays instead of 6 AM.
 -- pg_cron runs in UTC: 17:00 UTC = 11 AM CST (noon during daylight time).
 select cron.alter_job((select jobid from cron.job where jobname = 'wine-orders-weekly'), schedule := '0 17 * * 2');
+
+-- Orders in whole cases + count timestamps (Mav, Dec 17)
+alter table public.wine_run_lines
+  add column if not exists final_cases   integer,      -- cases ordered (final_qty = cases x case_size bottles)
+  add column if not exists counted_at    timestamptz,  -- when on_hand was counted
+  add column if not exists glasses_since numeric,      -- sales after the previous week's count (see start_cutoff)
+  add column if not exists bottles_since numeric;
+alter table public.wine_runs
+  add column if not exists start_cutoff  timestamptz,  -- previous week's count time, when it fell inside this week
+  add column if not exists flights_since jsonb not null default '{}'::jsonb;
+-- order_qty (manager override) is now in cases.
+update public.wine_run_lines set counted_at = now() where on_hand is not null and counted_at is null;

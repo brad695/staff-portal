@@ -107,6 +107,7 @@ main{ max-width:880px; margin:0 auto; padding:18px 16px 140px; }
 .fl-chips{ display:flex; gap:6px; flex-wrap:wrap; }
 .fl-chips .chip{ min-height:34px; font-size:.8rem; padding:0 11px; }
 .fl-more{ font-size:.8rem; font-weight:700; color:var(--sub); text-decoration:underline; min-height:34px; padding:0 6px; }
+.num .csz{ font-size:.68rem; color:var(--sub); font-weight:600; }
 .tgt{ min-width:40px; text-align:center; font-size:1.1rem; font-weight:700; padding-bottom:12px; }
 
 /* footer */
@@ -278,12 +279,18 @@ function curOnHand(l){
   if (oh !== null && oh !== undefined && oh !== '') return Number(oh);
   return l.est_on_hand == null ? null : Number(l.est_on_hand);
 }
+// orders go out in whole cases (each wine's case size); a typed order is in cases too
+const caseSize = w => Math.max(1, Number(w && w.case_size) || 12);
 function lineQty(l){
+  if (sent() && l.final_cases != null) return Number(l.final_cases);
   const d = dirty.get(l.wine_id) || {};
   const ov = 'order_qty' in d ? d.order_qty : l.order_qty;
-  if (ov !== null && ov !== undefined && ov !== '') return Math.max(0, Number(ov));
-  return Math.max(0, Math.ceil(Number(l.target) - (curOnHand(l) || 0) - 1e-9));
+  if (ov !== null && ov !== undefined && ov !== '') return Math.max(0, Math.round(Number(ov)));
+  const need = Number(l.target) - (curOnHand(l) || 0);
+  return need > 1e-9 ? Math.ceil(need / caseSize(wineById(l.wine_id)) - 1e-9) : 0;
 }
+const lineBtl = l => lineQty(l) * caseSize(wineById(l.wine_id));
+const csTxt = n => `${n} case${n===1?'':'s'}`;
 const needsCount = l => curOnHand(l) == null;
 const sent = () => S.run && S.run.status === 'sent';
 
@@ -328,7 +335,7 @@ function renderCount(){
     ${flightsHtml()}
     ${groups.map(g => `
       <div class="group">
-        <h3>${g.label}<small>${g.lines.reduce((s,l)=>s+lineQty(l),0)} to order</small></h3>
+        <h3>${g.label}<small>${csTxt(g.lines.reduce((s,l)=>s+lineQty(l),0))} to order</small></h3>
         ${g.lines.map(rowHtml).join('')}
       </div>`).join('') || '<div class="empty">No wines on the sheet. Turn some on under Wines.</div>'}`;
 
@@ -351,7 +358,7 @@ function rowHtml(l){
   const d = dirty.get(l.wine_id) || {};
   const oh = 'on_hand' in d ? d.on_hand : (l.on_hand ?? '');
   const ov = 'order_qty' in d ? d.order_qty : (l.order_qty ?? '');
-  const q = sent() ? (l.final_qty ?? lineQty(l)) : lineQty(l);
+  const q = lineQty(l), cs = caseSize(w);
   const sold = [l.glasses_sold ? `${n1(l.glasses_sold)} gl` : '', l.bottles_sold ? `${n1(l.bottles_sold)} btl` : '', Number(l.flight_equiv) ? `${n1(l.flight_equiv)} btl in flights` : ''].filter(Boolean).join(' + ') || 'no sales';
   const start = l.start_qty == null ? '' : `Started the week with ${n1(l.start_qty)}. `;
   const ro = sent() ? 'disabled' : '';
@@ -371,8 +378,9 @@ function rowHtml(l){
           <button type="button" data-step="${w.id}" data-d="1" aria-label="One more" ${ro}>+</button>
         </div>
       </div>
-      <div class="num"><label for="ov${w.id}">Order</label>
+      <div class="num"><label for="ov${w.id}">Cases</label>
         <input class="order ${q ? '' : 'zero'} ${ov !== '' && ov !== null ? 'over' : ''}" id="ov${w.id}" type="number" inputmode="numeric" min="0" data-ov="${w.id}" value="${ov !== '' && ov !== null ? esc(ov) : ''}" placeholder="${q}" ${ro}>
+        <small class="csz" id="cz${w.id}">${q ? `${q * cs} btl` : `${cs}/case`}</small>
       </div>
     </div>
   </div>`;
@@ -389,7 +397,7 @@ function estHtml(l){
 function howHtml(lines){
   const first = lines.filter(needsCount).length;
   const cush = Math.round((Number(S.settings?.buffer||1.25)-1)*100);
-  return `<div class="how"><b>On hand</b> is carried over from last week: what you had, plus what you ordered, minus what Square says was used (glasses, bottles and flights). <b>Target</b> is last week's use plus a ${cush}% cushion, and <b>Order</b> is target minus on hand. Type over any order to change it. No counting needed. Only type a <b>Count</b> if the shelf doesn't match.` +
+  return `<div class="how"><b>On hand</b> is carried over from last week: what you had, plus what you ordered, minus what Square says was used (glasses, bottles and flights). <b>Target</b> is last week's use plus a ${cush}% cushion. <b>Cases</b> is what it takes to get back to target, rounded up to whole cases (set each wine's case size under Wines). Type over any order to change it. No counting needed. Only type a <b>Count</b> if the shelf doesn't match.` +
     (first ? `<br><br><b>${first} wine${first===1?'':'s'} need${first===1?'s':''} one count to get started</b> (marked "Count once"). After that they carry forward on their own.` : '') + `</div>`;
 }
 
@@ -442,6 +450,7 @@ function edit(id, field, val){
   const l = S.lines.find(x => x.wine_id === id);
   const q = lineQty(l), ovEl = document.querySelector(`[data-ov="${id}"]`);
   ovEl.placeholder = q;
+  const cz = document.getElementById('cz' + id); if (cz){ const cs = caseSize(wineById(id)); cz.textContent = q ? `${q * cs} btl` : `${cs}/case`; }
   ovEl.classList.toggle('zero', !q);
   ovEl.classList.toggle('over', d.order_qty != null && d.order_qty !== '');
   document.getElementById('r' + id).classList.toggle('needs', needsCount(l));
@@ -465,11 +474,12 @@ async function flush(){
 function totals(){
   if (!S.run) return;
   const lines = S.lines.filter(l => wineById(l.wine_id));
-  const q = lines.reduce((s, l) => s + (sent() ? (l.final_qty ?? lineQty(l)) : lineQty(l)), 0);
+  const q = lines.reduce((s, l) => s + lineQty(l), 0);
+  const btl = lines.reduce((s, l) => s + lineBtl(l), 0);
   const first = lines.filter(needsCount).length;
-  const cost = lines.reduce((s, l) => { const w = wineById(l.wine_id); return s + (w.unit_cost ? lineQty(l) * Number(w.unit_cost) : 0); }, 0);
-  $('#totBtl').textContent = `${q} bottle${q===1?'':'s'}`;
-  $('#totSub').textContent = (first && !sent() ? `${first} need a first count` : `${lines.length} wines`) + (cost ? `, about $${cost.toFixed(0)}` : '');
+  const cost = lines.reduce((s, l) => { const w = wineById(l.wine_id); return s + (w.unit_cost ? lineBtl(l) * Number(w.unit_cost) : 0); }, 0);
+  $('#totBtl').textContent = csTxt(q);
+  $('#totSub').textContent = `${btl} btl` + (first && !sent() ? `, ${first} need a first count` : '') + (cost ? `, about $${cost.toFixed(0)}` : '');
   $('#review').disabled = sent();
   $('#review').textContent = sent() ? 'Ordered' : 'Review order';
 }
