@@ -263,6 +263,10 @@ const pausedList = () => (Deno.env.get("ORDER_PAUSED") ?? "").toLowerCase().spli
 // answer stands (starts as "on"), so a database hiccup never turns ordering off by itself.
 let switchOff: Record<string, boolean> = {};
 let switchAt = 0;
+// PRINT TIMING (v21.5, 2026-12-17) rides along too: site_content 'order_print' = { memphis:{mode}, nashville:{mode} },
+// written by set_order_print from the manager console. 'placed' = scheduled pickup tickets print at payment;
+// anything else = 30 min before pickup. Same 10 s read, same "last known answer stands" (starts as 'pickup').
+let printPlaced: Record<string, boolean> = {};
 // CLOSED DATES (v14) ride along with the switch: same read, same 10 s, same "last known answer stands".
 type Closed = { day: string; shop: "all" | Shop; label: string | null; close: number | null };
 let closedDates: Closed[] = [];
@@ -350,11 +354,13 @@ function parseShip(raw: any): ShipCfg | null {
 async function refreshSwitch() {
   if (Date.now() - switchAt < 10_000) return;
   try {
-    const { data, error } = await admin.from("site_content").select("key, data").in("key", ["online_ordering", "order_closed_dates", "order_shipping", "shirt_shop"]);
+    const { data, error } = await admin.from("site_content").select("key, data").in("key", ["online_ordering", "order_closed_dates", "order_shipping", "shirt_shop", "order_print"]);
     if (error) throw error;
     const row = (k: string): any => (data ?? []).find((r: any) => r.key === k)?.data ?? {};
     const d: any = row("online_ordering");
     switchOff = { memphis: d?.memphis?.paused === true, nashville: d?.nashville?.paused === true };
+    const pr: any = row("order_print");
+    printPlaced = { memphis: pr?.memphis?.mode === "placed", nashville: pr?.nashville?.mode === "placed" };
     const c: any = row("order_closed_dates");
     closedDates = (Array.isArray(c?.dates) ? c.dates : [])
       .filter((x: any) => /^\d{4}-\d{2}-\d{2}$/.test(String(x?.day ?? "")) && ["all", "memphis", "nashville"].includes(String(x?.shop ?? "all")))
@@ -1037,9 +1043,9 @@ function buildOrder(e: Env, m: Menu, lines: Line[], pickup: Pickup | null, cust:
     if (pickup.asap) details.prep_time_duration = `PT${RULES.asap_minutes}M`;
     else {
       details.pickup_at = new Date(pickup.ms).toISOString();
-      // No prep time = ticket prints at payment. Catering always; Nashville for every order (Maverick, 2026-12-17).
-      // Memphis keeps printing 30 min before pickup.
-      if (!catering && m.shop !== "nashville") details.prep_time_duration = "PT30M";
+      // No prep time = ticket prints at payment: catering always, and any shop set to "placed" in the manager
+      // console (order_print). Otherwise 30 min before pickup.
+      if (!catering && !printPlaced[m.shop]) details.prep_time_duration = "PT30M";
     }
     order.fulfillments = [{ type: "PICKUP", state: "PROPOSED", pickup_details: details }];
     order.ticket_name = `${cust.first} ${cust.last.slice(0, 1)}`.trim().slice(0, 30);

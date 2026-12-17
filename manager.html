@@ -20548,13 +20548,22 @@ window.EMC_STARTERS = [{"name": "Cheeseboard promo — A (story, BOARD10)", "sub
 .oo-pick button.oo-x{ border-color:transparent; background:none; color:#6b7280; font-weight:600; }
 .oo-pick button:disabled{ opacity:.55; cursor:default; }
 @media (prefers-reduced-motion:reduce){ .oo-sw, .oo-sw::after{ transition:none; } }
+/* PRINT TIMING (2026-12-17): when scheduled pickup tickets print — site_content 'order_print' via set_order_print */
+.oo-print{ flex-basis:100%; padding-top:12px; border-top:1px dashed var(--line,#e5e7eb); }
+.oo-print .oo-pq{ font-size:.8rem; font-weight:700; color:#374151; margin-bottom:6px; }
+.oo-seg{ display:inline-flex; border:1px solid #d1d5db; border-radius:10px; overflow:hidden; background:#fff; }
+.oo-seg button{ min-height:40px; padding:0 14px; border:0; background:none; font:inherit; font-size:.88rem; font-weight:600; color:#374151; cursor:pointer; }
+.oo-seg button + button{ border-left:1px solid #d1d5db; }
+.oo-seg button[aria-pressed="true"]{ background:#111827; color:#fff; }
+.oo-seg button:disabled{ opacity:.55; cursor:default; }
+.oo-print .oo-pby{ font-size:.75rem; color:#6b7280; margin-top:4px; }
 </style>
 <script>
 (function(){
   var grid = document.getElementById('ooGrid'), panel = document.getElementById('panel-ordering');
   if (!grid || !panel || typeof sb === 'undefined') return;
   var SHOPS = [['memphis','Memphis'], ['nashville','Nashville']];
-  var state = null, busy = {}, err = '', picking = null;
+  var state = null, print = {}, busy = {}, err = '', picking = null;
   function h(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]; }); }
   function clock(d){ return d.toLocaleTimeString('en-US', { hour:'numeric', minute:'2-digit' }); }
   function when(iso){
@@ -20591,15 +20600,26 @@ window.EMC_STARTERS = [{"name": "Cheeseboard promo — A (story, BOARD10)", "sub
         + (by ? '<div class="oo-by">' + by + '</div>' : '')
         + '<a class="oo-link" href="https://orderonline.greyscheese.com/?shop=' + s[0] + '" target="_blank" rel="noopener">See the order site →</a></div>'
         + '<button type="button" class="oo-sw" role="switch" data-shop="' + s[0] + '" aria-checked="' + (off ? 'false' : 'true') + '"'
-        + ' aria-label="Online ordering for ' + s[1] + '"' + (b ? ' disabled' : '') + '></button>' + pick + '</div>';
+        + ' aria-label="Online ordering for ' + s[1] + '"' + (b ? ' disabled' : '') + '></button>' + pick + printRow(s, b) + '</div>';
     }).join('') + (err ? '<div class="oo-err" style="grid-column:1/-1">' + h(err) + '</div>' : '');
     var pill = document.getElementById('ooTabPill'); if (pill) pill.classList.toggle('show', anyOff);
   }
+  // Scheduled pickup orders: print the ticket as soon as it's paid, or 30 min before pickup. Catering always prints at payment.
+  function printRow(s, b){
+    var p = print[s[0]] || {}, placed = p.mode === 'placed';
+    var by = p.at && p.by && p.by !== 'setup' ? 'Changed ' + when(p.at) + ' by ' + h(p.by) : '';
+    return '<div class="oo-print"><div class="oo-pq">Scheduled order tickets print</div>'
+      + '<div class="oo-seg" role="group" aria-label="When ' + s[1] + ' order tickets print">'
+      + '<button type="button" data-print="placed" aria-pressed="' + placed + '"' + (b ? ' disabled' : '') + '>When placed</button>'
+      + '<button type="button" data-print="pickup" aria-pressed="' + !placed + '"' + (b ? ' disabled' : '') + '>30 min before pickup</button></div>'
+      + (by ? '<div class="oo-pby">' + by + '</div>' : '') + '</div>';
+  }
   async function load(){
     try{
-      var r = await sb.from('site_content').select('data').eq('key','online_ordering').maybeSingle();
+      var r = await sb.from('site_content').select('key, data').in('key', ['online_ordering','order_print']);
       if (r.error) throw r.error;
-      state = (r.data && r.data.data) || {};
+      var row = function(k){ var x = (r.data || []).filter(function(d){ return d.key === k; })[0]; return (x && x.data) || {}; };
+      state = row('online_ordering'); print = row('order_print');
     }catch(e){ if (!state) err = 'Couldn’t load the switch. Check your connection and reload.'; }
     draw();
   }
@@ -20610,12 +20630,18 @@ window.EMC_STARTERS = [{"name": "Cheeseboard promo — A (story, BOARD10)", "sub
     try{
       var r = await call(who);
       if (r.error) throw r.error;
-      state = r.data || state;
-    }catch(e){ err = 'That didn’t save' + (e && e.message ? ' (' + e.message + ')' : '') + '. Ordering is unchanged.'; }
+      if (r.data && r.data[shop] && 'mode' in r.data[shop]) print = r.data; else state = r.data || state;
+    }catch(e){ err = 'That didn’t save' + (e && e.message ? ' (' + e.message + ')' : '') + '. Nothing changed.'; }
     busy[shop] = false; draw();
   }
   grid.addEventListener('click', async function(ev){
     var t = ev.target;
+    var pr = t.closest && t.closest('[data-print]');
+    if (pr){
+      if (pr.disabled || pr.getAttribute('aria-pressed') === 'true') return;
+      var ps = pr.closest('.oo-card').getAttribute('data-shop'), mode = pr.getAttribute('data-print');
+      return save(ps, function(who){ return sb.rpc('set_order_print', { p_shop: ps, p_mode: mode, p_by: who }); });
+    }
     var p = t.closest && t.closest('[data-pick]');
     if (p){
       if (p.disabled) return;
