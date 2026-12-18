@@ -1375,6 +1375,26 @@ body.home-resizing, body.home-resizing *{ cursor:nwse-resize !important; -webkit
   .mg-cell{ min-height:90px; } .mg-evs{ display:block !important; } .mg-dots{ display:none !important; }
 }
 </style>
+<style id="ag-weekday-bars">
+/* DAY BARS (2026-12-17, Maverick: "hard to tell the difference between Thursday and Friday"): every agenda day gets a
+   full-width colored header bar and a light tint of the same color, one color per weekday. */
+@media screen{
+.ag-day[class*="ag-wd"]{ --wd:#475569; --wdt:#f8fafc; background:var(--wdt) !important; border:1px solid color-mix(in srgb, var(--wd) 25%, #fff) !important; overflow:hidden; padding-top:0 !important; }
+.ag-day.ag-wd0{ --wd:#be123c; --wdt:#fff1f2; } /* Sun  rose   */
+.ag-day.ag-wd1{ --wd:#475569; --wdt:#f8fafc; } /* Mon  slate  */
+.ag-day.ag-wd2{ --wd:#0f766e; --wdt:#f0fdfa; } /* Tue  teal   */
+.ag-day.ag-wd3{ --wd:#7c3aed; --wdt:#f5f3ff; } /* Wed  purple */
+.ag-day.ag-wd4{ --wd:#1d4ed8; --wdt:#eff6ff; } /* Thu  blue   */
+.ag-day.ag-wd5{ --wd:#c2410c; --wdt:#fff7ed; } /* Fri  orange */
+.ag-day.ag-wd6{ --wd:#15803d; --wdt:#f0fdf4; } /* Sat  green  */
+.ag-day[class*="ag-wd"] > .ag-date{ background:var(--wd) !important; color:#fff !important; margin:0 -16px 8px !important; padding:11px 16px !important; font-size:1.05rem; letter-spacing:.2px; }
+.ag-day[class*="ag-wd"] > .ag-date .ag-today{ background:#fff; color:var(--wd); }
+.ag-day[class*="ag-wd"] > .ag-date .mg-x{ color:#fff; background:rgba(255,255,255,.22); }
+.ag-day[class*="ag-wd"] .ag-row{ border-top-color:color-mix(in srgb, var(--wd) 15%, #fff) !important; }
+.ag-day.ag-wd0.ag-is-today, .ag-day.ag-wd1.ag-is-today, .ag-day.ag-wd2.ag-is-today, .ag-day.ag-wd3.ag-is-today,
+.ag-day.ag-wd4.ag-is-today, .ag-day.ag-wd5.ag-is-today, .ag-day.ag-wd6.ag-is-today{ box-shadow:0 0 0 3px var(--wd) !important; }
+}
+</style>
 </head>
 <body>
 <div class="app">
@@ -2876,7 +2896,7 @@ function renderAgenda(y,m,tgt,only){
     if(!rows) continue;   // everything that day is archived
     any=true;
     if(grid){ _mgDays[date]={ rows, dl, cell: preRes+resSum+rows.slice(preRes.length+resHtml.length) }; continue; }
-    html+= only ? rows : '<div class="ag-day'+(date<today?' ag-past':'')+(date===today?' ag-is-today':'')+'" data-date="'+date+'"><div class="ag-date">'+dl+(date===today?'<span class="ag-today">Today</span>':'')+'</div>'+rows+'</div>';
+    html+= only ? rows : '<div class="ag-day ag-wd'+new Date(date+'T12:00:00').getDay()+(date<today?' ag-past':'')+(date===today?' ag-is-today':'')+'" data-date="'+date+'"><div class="ag-date">'+dl+(date===today?'<span class="ag-today">Today</span>':'')+'</div>'+rows+'</div>';
   }
   if(grid){ mgRender(list,y,m); return; }
   list.innerHTML = any ? html : '<div class="empty"><span class="ic">📅</span>'+(only?'Nothing on the calendar.':'Nothing scheduled this month.')+'</div>';
@@ -2918,7 +2938,7 @@ function mgOpen(k, refresh){
   if(!pop){ pop=document.createElement('div'); pop.id='mgPop'; pop.onclick=e=>{ if(e.target===pop) mgClose(); }; document.body.appendChild(pop); }
   _mgOpenDate=k;
   const sc=refresh&&pop.querySelector('.mg-sheet')?pop.querySelector('.mg-sheet').scrollTop:0;
-  pop.innerHTML='<div class="mg-sheet"><div class="ag-day'+(k===fmt(new Date())?' ag-is-today':'')+'"><div class="ag-date">'+day.dl
+  pop.innerHTML='<div class="mg-sheet"><div class="ag-day ag-wd'+new Date(k+'T12:00:00').getDay()+(k===fmt(new Date())?' ag-is-today':'')+'"><div class="ag-date">'+day.dl
     +'<button class="mg-x" onclick="mgClose()" aria-label="Close">✕</button></div>'+day.rows+'</div></div>';
   pop.querySelector('.mg-sheet').scrollTop=sc;
 }
