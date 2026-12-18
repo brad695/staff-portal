@@ -1394,6 +1394,17 @@ body.home-resizing, body.home-resizing *{ cursor:nwse-resize !important; -webkit
 .ag-day.ag-wd0.ag-is-today, .ag-day.ag-wd1.ag-is-today, .ag-day.ag-wd2.ag-is-today, .ag-day.ag-wd3.ag-is-today,
 .ag-day.ag-wd4.ag-is-today, .ag-day.ag-wd5.ag-is-today, .ag-day.ag-wd6.ag-is-today{ box-shadow:0 0 0 3px var(--wd) !important; }
 }
+/* same day colors on the home page's Next 7 days list */
+.today-list .wk-day{ --wd:#475569; --wdt:#f8fafc; background:var(--wdt); border:1px solid color-mix(in srgb, var(--wd) 25%, #fff) !important; border-radius:12px; overflow:hidden; padding:0 12px 4px !important; margin-bottom:10px; }
+.today-list .wk-day.ag-wd0{ --wd:#be123c; --wdt:#fff1f2; } .today-list .wk-day.ag-wd1{ --wd:#475569; --wdt:#f8fafc; }
+.today-list .wk-day.ag-wd2{ --wd:#0f766e; --wdt:#f0fdfa; } .today-list .wk-day.ag-wd3{ --wd:#7c3aed; --wdt:#f5f3ff; }
+.today-list .wk-day.ag-wd4{ --wd:#1d4ed8; --wdt:#eff6ff; } .today-list .wk-day.ag-wd5{ --wd:#c2410c; --wdt:#fff7ed; }
+.today-list .wk-day.ag-wd6{ --wd:#15803d; --wdt:#f0fdf4; }
+.today-list .wk-day > .wk-date{ background:var(--wd); color:#fff !important; margin:0 -12px 4px; padding:9px 12px; font-size:.82rem; }
+.today-list .wk-day.wk-today{ box-shadow:0 0 0 3px var(--wd); }
+.today-list .wk-day .ag-row{ border-top-color:color-mix(in srgb, var(--wd) 15%, #fff) !important; }
+.today-list .wk-day .wk-none{ padding:6px 0 8px; }
+}
 </style>
 </head>
 <body>
@@ -2996,7 +3007,7 @@ async function renderToday(){
       rows=el.innerHTML;
     }
     const lbl=(k===today ? 'Today · ' : '')+x.toLocaleDateString('en-US',{ weekday:'long', month:'short', day:'numeric' });
-    return '<div class="wk-day'+(k===today?' wk-today':'')+'"><div class="wk-date">'+lbl+'</div>'+(rows||'<div class="wk-none">Nothing on the calendar</div>')+'</div>';
+    return '<div class="wk-day ag-wd'+x.getDay()+(k===today?' wk-today':'')+'"><div class="wk-date">'+lbl+'</div>'+(rows||'<div class="wk-none">Nothing on the calendar</div>')+'</div>';
   }).join('');
 }
 function todayStep(n){ _todayOff = n===0 ? 0 : _todayOff+n; renderToday(); }
