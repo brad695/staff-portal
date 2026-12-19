@@ -165,6 +165,10 @@ const LOC_GROUPS: Record<string, string[]> = { memphis: ["memphis"], nashville: 
 const escHtml = (s: any) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const fmtDate = (iso: string) => new Date(iso + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" });
 const fmtShortD = (iso: string) => new Date(iso + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "numeric", day: "numeric", timeZone: "UTC" });
+const fmtMonDay = (iso: string) => new Date(iso + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+// "Dec 14-20", or "Dec 28-Jan 3" when the week crosses a month
+const fmtWeekRange = (a: string, b: string) => { const x = fmtMonDay(a), y = fmtMonDay(b); return x.split(" ")[0] === y.split(" ")[0] ? `${x}-${y.split(" ")[1]}` : `${x}-${y}`; };
+const smsAscii = (t: string) => t.replace(/[\u2013\u2014]/g, "-");
 const fmtTime = (t: string) => { const p = String(t).split(":").map(Number); const ap = p[0] >= 12 ? "pm" : "am"; return (((p[0] + 11) % 12) + 1) + (p[1] ? ":" + String(p[1]).padStart(2, "0") : "") + ap; };
 const likeLit = (s: string) => String(s).replace(/([\\%_])/g, "\\$1");
 
@@ -994,11 +998,22 @@ Deno.serve(async (req: Request) => {
             if (ok) notified++;
           }
           if (phones[id]) {
-            const lines = mine.length
-              ? mine.map((r) => `${fmtShortD(r.date)} ${shiftLabel(r)}${kindOf(r) !== "off" && r.role ? " " + r.role : ""}`).join(", ")
-              : "no shifts this week";
-            const ok = await sendSMS(phones[id],
-              `GREYS ${LOC_NAMES[loc] || loc}: ${hasPrev ? "your schedule changed" : "schedule posted"} for the week of ${fmtShortD(week)} — ${lines}. Details: staff.greyscheese.com/schedule.html`,
+            // One line per shift, plain ASCII so the text stays in the cheaper GSM SMS encoding.
+            const working = mine.filter((r) => kindOf(r) !== "off");
+            const roles = [...new Set(working.map((r) => r.role))];
+            const sameRole = working.length > 0 && roles.length === 1 && roles[0] ? roles[0] : "";
+            const dayLines = mine.length
+              ? mine.map((r) => `${fmtShortD(r.date).replace(",", "")}: ${smsAscii(shiftLabel(r))}${kindOf(r) !== "off" && r.role && !sameRole ? " (" + r.role + ")" : ""}`)
+              : ["No shifts this week"];
+            const sms = [
+              `GREYS ${LOC_NAMES[loc] || loc} - ${hasPrev ? "your schedule changed" : "your schedule"}`,
+              `Week of ${fmtWeekRange(week, weekEnd)}` + (sameRole ? `, ${sameRole}` : ""),
+              "",
+              ...dayLines,
+              "",
+              "Full schedule: staff.greyscheese.com/schedule.html",
+            ].join("\n");
+            const ok = await sendSMS(phones[id], sms,
               { employee_id: id, kind: "publish", ref: loc + ":" + week });
             if (ok) sms_notified++;
           }
