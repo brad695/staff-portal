@@ -1,24 +1,37 @@
-// wine-orders: weekly wine count + order sheet for the dine-in wine list.
+// wine-orders: weekly wine order sheet for the dine-in wine list.
 //
-// HOW IT WORKS
+// HOW IT WORKS (running inventory — no weekly count)
 //   Every Tuesday a pg_cron job calls {action:"weekly"}. For each location that
 //   has wines set up it:
 //     1. syncs the Square "Wine" category (Wine / Wine GLS / Wine BTL — never
 //        Retail Wine) into wine_items,
 //     2. sums last week's sales (Tue 00:00 -> Mon 23:59, Central) from completed
-//        Square orders, minus returns: glasses and bottles per wine,
-//     3. sets each wine's target = max(min_par, ceil(bottles_equiv * buffer)),
-//        where bottles_equiv = bottles + glasses / pours_per_bottle,
+//        Square orders, minus returns: glasses and bottles per wine, plus wine
+//        flights by colour (white / rosé / red),
+//     3. carries inventory forward from the previous week:
+//          start   = last week's on hand (count if one was entered, else the
+//                    estimate) + what last week's order brought in (final_qty)
+//          on hand = start - bottles used, where bottles used =
+//                    bottles + glasses / pours_per_bottle + this wine's share of
+//                    the flights (flights x oz_per_flight / bottle_oz, split
+//                    evenly across the wines the manager says were poured)
+//          target  = max(min_par, ceil(bottles used * buffer))
+//          order   = whole cases: ceil((target - on hand) / case_size), 0 if nothing short
+//   A count is stamped (counted_at). When a week starts from a count taken partway
+//   through it, only the sales after the count come off (the full week still sets
+//   the target), so a mid-week count isn't double-counted.
 //     4. saves it as a draft run and texts the location's notify_phone a link.
-//   The manager counts on wine.html (on_hand), can override any order qty, then
-//   approves. Approve texts each distributor rep ONLY their own lines.
+//   A wine with no history yet (first week, or newly added) needs one count to
+//   start; after that counting is optional and only corrects drift.
+//   The manager reviews on wine.html, can override any order qty, then texts the
+//   reps (each rep gets ONLY their own lines) or marks it ordered without texts.
 //
 // AUTH
 //   cron: { secret: app_secrets.cc_cron_secret } -> action "weekly" only.
 //   everything else: a signed-in portal admin (is_app_admin), same as the console.
 //
-// Actions: state, sync-catalog, build-run, save-lines, approve, save-rep,
-//          delete-rep, save-item, save-settings, weekly
+// Actions: state, sync-catalog, build-run, save-lines, save-flights, approve,
+//          mark-ordered, save-rep, delete-rep, save-item, save-settings, weekly
 //
 // Secrets used: SQUARE_ACCESS_TOKEN, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM.
 
@@ -77,6 +90,16 @@ const BOTTLE_RE = /\b(bottle|btl|btb)\b/i;
 // Mixed drinks and fees that live in the Wine category but aren't bottles we stock by count.
 const NOT_WINE_RE = /corkage|sangria|mimosa|bellini|spritz|drink special|flight|gift/i;
 type VarInfo = { itemId: string; variantKey: string; unit: "glass" | "bottle" };
+// Wine flights ("Wine Flights", "Wine and Cheese Flights"): the variation says the colour.
+const FLIGHT_RE = /flight/i;
+const FLIGHT_COLORS = ["white", "rose", "red"] as const;
+type FlightColor = typeof FLIGHT_COLORS[number];
+function flightColor(vn: string): FlightColor | null {
+  if (/ros[eé]/i.test(vn)) return "rose";
+  if (/\bred\b/i.test(vn)) return "red";
+  if (/white/i.test(vn)) return "white";
+  return null;
+}
 
 // Wine items at a location, with each variation mapped to (item, variant_key, glass|bottle).
 async function squareWines(locId: string) {
@@ -94,11 +117,19 @@ async function squareWines(locId: string) {
   } while (cursor);
 
   const varMap: Record<string, VarInfo> = {};
+  const flightMap: Record<string, FlightColor> = {};
   const wines: { square_item_id: string; variant_key: string; square_name: string }[] = [];
   const seen = new Set<string>();
   for (const it of items) {
     if (it.is_deleted) continue;
     const name = String(it.item_data?.name ?? "").trim();
+    if (FLIGHT_RE.test(name)) {
+      for (const v of it.item_data?.variations ?? []) {
+        const c = flightColor(String(v.item_variation_data?.name ?? ""));
+        if (c) flightMap[v.id] = c;
+      }
+      continue;
+    }
     if (NOT_WINE_RE.test(name)) continue;
     const vars: any[] = it.item_data?.variations ?? [];
     for (const v of vars) {
@@ -116,7 +147,7 @@ async function squareWines(locId: string) {
       }
     }
   }
-  return { wines, varMap };
+  return { wines, varMap, flightMap };
 }
 
 function guessKind(n: string): string {
@@ -175,16 +206,27 @@ function lastWeek(): { start: string; end: string } {
 }
 
 // ---------- sales ----------
-async function salesFor(slug: string, start: string, end: string) {
+async function salesFor(slug: string, start: string, end: string, cutoff?: string | null) {
   const locId = await squareLocationId(slug);
-  const { varMap } = await squareWines(locId);
+  const { varMap, flightMap } = await squareWines(locId);
   const tally: Record<string, { glasses: number; bottles: number }> = {};
-  const add = (catId: string | undefined, qty: number) => {
+  const flights: Record<FlightColor, number> = { white: 0, rose: 0, red: 0 };
+  // the same, only for orders closed after the count (cutoff)
+  const tallySince: Record<string, { glasses: number; bottles: number }> = {};
+  const flightsSince: Record<FlightColor, number> = { white: 0, rose: 0, red: 0 };
+  const cut = cutoff ? Date.parse(cutoff) : NaN;
+  const add1 = (T: typeof tally, F: typeof flights, catId: string | undefined, qty: number) => {
+    if (catId && flightMap[catId]) { F[flightMap[catId]] += qty; return; }
     const v = catId ? varMap[catId] : undefined;
     if (!v || !qty) return;
     const k = v.itemId + "|" + v.variantKey;
-    tally[k] ??= { glasses: 0, bottles: 0 };
-    if (v.unit === "bottle") tally[k].bottles += qty; else tally[k].glasses += qty;
+    T[k] ??= { glasses: 0, bottles: 0 };
+    if (v.unit === "bottle") T[k].bottles += qty; else T[k].glasses += qty;
+  };
+  let closedAt = 0;
+  const add = (catId: string | undefined, qty: number) => {
+    add1(tally, flights, catId, qty);
+    if (!isNaN(cut) && closedAt >= cut) add1(tallySince, flightsSince, catId, qty);
   };
   let cursor: string | undefined, orders = 0;
   do {
@@ -202,52 +244,118 @@ async function salesFor(slug: string, start: string, end: string) {
     });
     for (const o of data.orders ?? []) {
       orders++;
+      closedAt = Date.parse(o.closed_at ?? o.created_at ?? "") || 0;
       for (const li of o.line_items ?? []) add(li.catalog_object_id, Number(li.quantity) || 0);
       for (const r of o.returns ?? []) for (const li of r.return_line_items ?? []) add(li.catalog_object_id, -(Number(li.quantity) || 0));
     }
     cursor = data.cursor;
   } while (cursor);
-  return { tally, orders };
+  return { tally, flights, tallySince, flightsSince, orders };
 }
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+const num = (v: any) => (v === "" || v == null || isNaN(Number(v)) ? null : Number(v));
+const BOTTLE_OZ = 25.4;
 
 async function buildRun(slug: string, period?: { start: string; end: string }) {
   const p = period ?? lastWeek();
   await syncCatalog(slug);
-  const { tally, orders } = await salesFor(slug, p.start, p.end);
+  // If last week's sheet was counted partway through this week, only sales after that count come off.
+  const { data: prevRun0 } = await admin.from("wine_runs").select("id").eq("location", slug)
+    .lt("period_start", p.start).order("period_start", { ascending: false }).limit(1).maybeSingle();
+  let cutoff: string | null = null;
+  if (prevRun0) {
+    const { data: c } = await admin.from("wine_run_lines").select("counted_at").eq("run_id", prevRun0.id)
+      .not("on_hand", "is", null).not("counted_at", "is", null).order("counted_at", { ascending: false }).limit(1).maybeSingle();
+    const t = c?.counted_at ? Date.parse(c.counted_at) : NaN;
+    if (!isNaN(t) && t > Date.parse(chicagoMidnight(p.start)) && t < Date.parse(chicagoMidnight(addDays(p.end, 1)))) cutoff = new Date(t).toISOString();
+  }
+  const { tally, flights, tallySince, flightsSince, orders } = await salesFor(slug, p.start, p.end, cutoff);
   // anything that sold last week belongs on the sheet
   const { data: all } = await admin.from("wine_items").select("id,square_item_id,variant_key,active,auto_off").eq("location", slug);
   const wake = (all ?? []).filter((w: any) => !w.active && !w.auto_off && (tally[w.square_item_id + "|" + w.variant_key]?.glasses || tally[w.square_item_id + "|" + w.variant_key]?.bottles));
   if (wake.length) await admin.from("wine_items").update({ active: true }).in("id", wake.map((w: any) => w.id));
-  const [{ data: items }, { data: settings }] = await Promise.all([
-    admin.from("wine_items").select("*").eq("location", slug).eq("active", true),
-    admin.from("wine_settings").select("*").eq("location", slug).maybeSingle(),
-  ]);
-  const buffer = Number(settings?.buffer ?? 1.25);
+  const { data: items } = await admin.from("wine_items").select("*").eq("location", slug).eq("active", true);
 
   const { data: run, error } = await admin.from("wine_runs")
     .upsert({ location: slug, period_start: p.start, period_end: p.end, refreshed_at: new Date().toISOString() }, { onConflict: "location,period_start" })
     .select().single();
   if (error) throw new Error(error.message);
-  if (run.status === "sent") return { run, orders, note: "Already sent — not recalculated." };
+  if (run.status === "sent") return { run, orders, note: "Already ordered — not recalculated." };
 
-  const { data: prev } = await admin.from("wine_run_lines").select("wine_id,on_hand,order_qty").eq("run_id", run.id);
-  const keep = new Map((prev ?? []).map((l: any) => [l.wine_id, l]));
+  // flights: this week's counts; which wines were poured carries over from last week until changed
+  const upd: any = { flights_sold: flights, start_cutoff: cutoff, flights_since: cutoff ? flightsSince : {} };
+  if (!run.flight_wines || !Object.keys(run.flight_wines).length) {
+    const { data: prevRun } = await admin.from("wine_runs").select("flight_wines").eq("location", slug)
+      .lt("period_start", p.start).order("period_start", { ascending: false }).limit(1).maybeSingle();
+    upd.flight_wines = prevRun?.flight_wines ?? {};
+  }
+  await admin.from("wine_runs").update(upd).eq("id", run.id);
+
   const rows = (items ?? []).map((w: any) => {
     const t = tally[w.square_item_id + "|" + w.variant_key] ?? { glasses: 0, bottles: 0 };
-    const equiv = Math.max(0, t.bottles + t.glasses / Math.max(1, Number(w.pours_per_bottle) || 5));
-    const target = Math.max(Number(w.min_par) || 0, Math.ceil(equiv * buffer - 1e-9));
-    const k = keep.get(w.id) as any;
-    return {
-      run_id: run.id, wine_id: w.id,
-      glasses_sold: Math.round(t.glasses * 100) / 100, bottles_sold: Math.round(t.bottles * 100) / 100, sold_equiv: Math.round(equiv * 100) / 100,
-      target, on_hand: k?.on_hand ?? null, order_qty: k?.order_qty ?? null,
-    };
+    const ts = tallySince[w.square_item_id + "|" + w.variant_key] ?? { glasses: 0, bottles: 0 };
+    return { run_id: run.id, wine_id: w.id, glasses_sold: r2(t.glasses), bottles_sold: r2(t.bottles),
+      glasses_since: cutoff ? r2(ts.glasses) : null, bottles_since: cutoff ? r2(ts.bottles) : null };
   });
   if (rows.length) {
     const { error: e2 } = await admin.from("wine_run_lines").upsert(rows, { onConflict: "run_id,wine_id" });
     if (e2) throw new Error(e2.message);
   }
-  return { run, orders, wines: rows.length };
+  await recalc(run.id);
+  return { run: { ...run, ...upd }, orders, wines: rows.length };
+}
+
+// Everything derived from the stored sales: flight shares, bottles used, target,
+// and the running inventory carried from the previous week. No Square calls.
+async function recalc(runId: number) {
+  const { data: run } = await admin.from("wine_runs").select("*").eq("id", runId).maybeSingle();
+  if (!run || run.status === "sent") return;
+  const [{ data: items }, { data: settings }, { data: lines }, { data: prevRun }] = await Promise.all([
+    admin.from("wine_items").select("*").eq("location", run.location),
+    admin.from("wine_settings").select("*").eq("location", run.location).maybeSingle(),
+    admin.from("wine_run_lines").select("*").eq("run_id", runId),
+    admin.from("wine_runs").select("*").eq("location", run.location).lt("period_start", run.period_start)
+      .order("period_start", { ascending: false }).limit(1).maybeSingle(),
+  ]);
+  const buffer = Number(settings?.buffer ?? 1.25);
+  const perFlight = Number(settings?.flight_oz ?? 6) / BOTTLE_OZ;
+  const prevLines = prevRun ? ((await admin.from("wine_run_lines").select("*").eq("run_id", prevRun.id)).data ?? []) : [];
+  const prevBy = new Map(prevLines.map((l: any) => [l.wine_id, l]));
+  const wineById = new Map((items ?? []).map((w: any) => [w.id, w]));
+  const fs = run.flights_sold ?? {}, fw = run.flight_wines ?? {}, fsSince = run.flights_since ?? {};
+  const flightShare = (wid: number, counts: any) => {
+    let f = 0;
+    for (const c of FLIGHT_COLORS) {
+      const ids: number[] = Array.isArray(fw[c]) ? fw[c].map(Number) : [];
+      if (ids.includes(wid)) f += (Number(counts[c]) || 0) * perFlight / ids.length;
+    }
+    return f;
+  };
+
+  for (const l of lines ?? []) {
+    const w: any = wineById.get(l.wine_id);
+    if (!w) continue;
+    const ppb = Math.max(1, Number(w.pours_per_bottle) || 5);
+    const flight = flightShare(w.id, fs);
+    const used = Math.max(0, Number(l.bottles_sold) + Number(l.glasses_sold) / ppb + flight);
+    const target = Math.max(Number(w.min_par) || 0, Math.ceil(used * buffer - 1e-9));
+    const pl: any = prevBy.get(w.id);
+    let start: number | null = null, fromCount = false;
+    if (pl) {
+      fromCount = pl.on_hand != null;
+      const end = pl.on_hand != null ? Number(pl.on_hand) : pl.est_on_hand != null ? Number(pl.est_on_hand) : null;
+      if (end != null) start = end + (prevRun.status === "sent" ? Number(pl.final_qty) || 0 : 0);
+    }
+    // counted partway through this week -> only what sold after the count comes off
+    const usedSince = fromCount && run.start_cutoff && l.glasses_since != null
+      ? Math.max(0, Number(l.bottles_since) + Number(l.glasses_since) / ppb + flightShare(w.id, fsSince))
+      : used;
+    const est = start == null ? null : Math.max(0, Math.round((start - usedSince) * 10) / 10);
+    await admin.from("wine_run_lines").update({
+      flight_equiv: r2(flight), sold_equiv: r2(used), target, start_qty: start == null ? null : r2(start), est_on_hand: est,
+    }).eq("id", l.id);
+  }
 }
 
 // ---------- SMS ----------
@@ -280,8 +388,33 @@ async function sendSMS(to: string, body: string): Promise<{ ok: boolean; error: 
   }
 }
 
-const finalQty = (l: any) =>
-  l.order_qty != null ? Math.max(0, Number(l.order_qty)) : Math.max(0, Math.ceil(Number(l.target) - Number(l.on_hand ?? 0)));
+// on hand = the count if one was entered, else the running estimate (none yet -> order the full target)
+const onHand = (l: any) => (l.on_hand != null ? Number(l.on_hand) : l.est_on_hand != null ? Number(l.est_on_hand) : 0);
+// Orders go out in whole cases. order_qty is a manager override, in cases.
+const caseSize = (w: any) => Math.max(1, Number(w?.case_size) || 12);
+const finalCases = (l: any, w: any) => {
+  if (l.order_qty != null) return Math.max(0, Math.round(Number(l.order_qty)));
+  const need = Number(l.target) - onHand(l);
+  return need > 1e-9 ? Math.ceil(need / caseSize(w) - 1e-9) : 0;
+};
+const finalQty = (l: any, w: any) => finalCases(l, w) * caseSize(w); // bottles coming in
+
+async function markOrdered(runId: number, by: string) {
+  const { data: run } = await admin.from("wine_runs").select("*").eq("id", runId).maybeSingle();
+  if (!run) throw new Error("Run not found");
+  if (run.status === "sent") throw new Error("This order was already marked ordered.");
+  const [{ data: lines }, { data: items }] = await Promise.all([
+    admin.from("wine_run_lines").select("*").eq("run_id", runId),
+    admin.from("wine_items").select("id,rep_id,case_size").eq("location", run.location),
+  ]);
+  const wOf = new Map((items ?? []).map((w: any) => [w.id, w]));
+  for (const l of lines ?? []) {
+    const w: any = wOf.get(l.wine_id);
+    await admin.from("wine_run_lines").update({ final_cases: finalCases(l, w), final_qty: finalQty(l, w), rep_id: w?.rep_id ?? null }).eq("id", l.id);
+  }
+  await admin.from("wine_runs").update({ status: "sent", approved_at: new Date().toISOString(), approved_by: by }).eq("id", runId);
+  return { ok: true };
+}
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const mdy = (iso: string) => { const [, m, d] = iso.split("-"); return `${Number(m)}/${Number(d)}`; };
 
@@ -302,7 +435,7 @@ async function approve(runId: number, by: string, dryRun: boolean) {
   for (const l of lines ?? []) {
     const w = wineById.get(l.wine_id);
     if (!w) continue;
-    const qty = finalQty(l);
+    const qty = finalCases(l, w);
     if (!qty) continue;
     if (!w.rep_id || !repById.get(w.rep_id)?.active) { unassigned.push(w.name); continue; }
     if (!byRep.has(w.rep_id)) byRep.set(w.rep_id, []);
@@ -312,9 +445,8 @@ async function approve(runId: number, by: string, dryRun: boolean) {
   const messages = [...byRep.entries()].map(([repId, rows]) => {
     const rep = repById.get(repId);
     const list = rows.map((r) => {
-      const cs = Number(r.wine.case_size) || 12;
-      const cases = r.qty % cs === 0 ? ` (${r.qty / cs} cs)` : "";
-      return `• ${r.qty} btl ${r.wine.name}${cases}`;
+      const cs = caseSize(r.wine);
+      return cs === 1 ? `• ${r.qty} btl ${r.wine.name}` : `• ${r.qty} cs ${r.wine.name} (${r.qty * cs} btl)`;
     }).join("\n");
     const body = `Hi ${String(rep.name).split(" ")[0]}, wine order for ${shop}:\n${list}\nPlease confirm & let me know delivery day. Thanks! – ${settings?.sign_off || "GREYS"}`;
     return { rep_id: repId, rep: rep.name, phone: rep.phone, body, lines: rows.length };
@@ -329,7 +461,7 @@ async function approve(runId: number, by: string, dryRun: boolean) {
   }
   for (const l of lines ?? []) {
     const w = wineById.get(l.wine_id);
-    await admin.from("wine_run_lines").update({ final_qty: finalQty(l), rep_id: w?.rep_id ?? null }).eq("id", l.id);
+    await admin.from("wine_run_lines").update({ final_cases: finalCases(l, w), final_qty: finalQty(l, w), rep_id: w?.rep_id ?? null }).eq("id", l.id);
   }
   const allOk = results.every((r) => r.ok);
   if (allOk) await admin.from("wine_runs").update({ status: "sent", approved_at: new Date().toISOString(), approved_by: by }).eq("id", runId);
@@ -347,6 +479,7 @@ async function state(slug: string, runId?: number) {
   const run = runId ? (runs ?? []).find((r: any) => r.id === runId) : (runs ?? [])[0];
   let lines: any[] = [], sms: any[] = [];
   if (run) {
+    if (run.status !== "sent") await recalc(run.id); // picks up count/order changes in the week before
     lines = (await admin.from("wine_run_lines").select("*").eq("run_id", run.id)).data ?? [];
     sms = (await admin.from("wine_sms").select("*").eq("run_id", run.id).order("sent_at")).data ?? [];
   }
@@ -392,7 +525,7 @@ Deno.serve(async (req) => {
           let texted = false;
           if (s?.notify_phone && r.run.status !== "sent") {
             const t = await sendSMS(s.notify_phone,
-              `🍷 Wine count is ready for GREYS ${cap(slug)} (sales ${mdy(r.run.period_start)}–${mdy(r.run.period_end)}). Count & approve: ${PAGE_URL}?loc=${slug}`);
+              `🍷 Wine order is ready for GREYS ${cap(slug)} (sales ${mdy(r.run.period_start)}–${mdy(r.run.period_end)}). Check flights & send: ${PAGE_URL}?loc=${slug}`);
             texted = t.ok;
           }
           out.push({ slug, run: r.run.id, orders: r.orders, texted });
@@ -420,16 +553,31 @@ Deno.serve(async (req) => {
         const runId = Number(b.run_id);
         const { data: run } = await admin.from("wine_runs").select("status").eq("id", runId).maybeSingle();
         if (!run) return json({ error: "Run not found" }, 404);
-        if (run.status === "sent") return json({ error: "Already sent — counts are locked." }, 409);
+        if (run.status === "sent") return json({ error: "Already ordered — this week is locked." }, 409);
+        const { data: cur } = await admin.from("wine_run_lines").select("wine_id,on_hand").eq("run_id", runId);
+        const was = new Map((cur ?? []).map((x: any) => [x.wine_id, x.on_hand == null ? null : Number(x.on_hand)]));
         for (const l of (b.lines ?? []) as any[]) {
-          const num = (v: any) => (v === "" || v == null || isNaN(Number(v)) ? null : Number(v));
-          await admin.from("wine_run_lines").update({ on_hand: num(l.on_hand), order_qty: num(l.order_qty) })
-            .eq("run_id", runId).eq("wine_id", Number(l.wine_id));
+          const oh = num(l.on_hand), wid = Number(l.wine_id);
+          const patch: any = { on_hand: oh, order_qty: num(l.order_qty) };
+          if (oh !== was.get(wid)) patch.counted_at = oh == null ? null : new Date().toISOString(); // when the shelf was counted
+          await admin.from("wine_run_lines").update(patch).eq("run_id", runId).eq("wine_id", wid);
         }
         return json({ ok: true });
       }
+      case "save-flights": {
+        const runId = Number(b.run_id);
+        const { data: run } = await admin.from("wine_runs").select("status").eq("id", runId).maybeSingle();
+        if (!run) return json({ error: "Run not found" }, 404);
+        if (run.status === "sent") return json({ error: "Already ordered — this week is locked." }, 409);
+        const fw: Record<string, number[]> = {};
+        for (const c of FLIGHT_COLORS) fw[c] = (Array.isArray(b.flight_wines?.[c]) ? b.flight_wines[c] : []).map(Number).filter(Boolean).slice(0, 6);
+        await admin.from("wine_runs").update({ flight_wines: fw }).eq("id", runId);
+        return json(await state(loc, runId));
+      }
       case "approve":
         return json(await approve(Number(b.run_id), who, b.dry_run === true));
+      case "mark-ordered":
+        return json(await markOrdered(Number(b.run_id), who));
       case "save-rep": {
         const row = { name: String(b.rep?.name ?? "").trim(), company: String(b.rep?.company ?? "").trim(), phone: e164(b.rep?.phone) || String(b.rep?.phone ?? "").trim(), active: b.rep?.active !== false };
         if (!row.name) return json({ error: "Rep needs a name" }, 400);
@@ -459,6 +607,7 @@ Deno.serve(async (req) => {
         if ("buffer" in s) row.buffer = Math.min(4, Math.max(0.5, Number(s.buffer) || 1.25));
         if ("notify_phone" in s) row.notify_phone = s.notify_phone ? (e164(s.notify_phone) || "") : "";
         if ("sign_off" in s) row.sign_off = String(s.sign_off ?? "").slice(0, 60);
+        if ("flight_oz" in s) row.flight_oz = Math.min(12, Math.max(1, Number(s.flight_oz) || 6));
         const { error } = await admin.from("wine_settings").upsert(row);
         if (error) return json({ error: error.message }, 500);
         return json({ ok: true });
