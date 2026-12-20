@@ -72,6 +72,11 @@
 //   3:00"): an entry may carry close_at 'HH:MM' (shop-local). Then the day stays open but ends early: the last
 //   pickup is close_at minus close_buffer, ASAP stops asap_minutes before it, and pay() refuses anything later.
 //   No close_at = closed all day. The menu passes close_at through ({ day, label, close_at }).
+//   OPEN LATE (v21.6, 2026-12-20, Maverick: holiday week "Tues 11-8 Wed 11-6"): site_content 'order_late_dates' =
+//   { dates: [{ day, shop, label, open_until 'HH:MM' }] } keeps a day open past its usual Square close: the day's
+//   last period runs to open_until (pickup slots, ASAP and pay() all follow). Kept apart from order_closed_dates
+//   so an older function or the console never reads one as a closed day. The menu sends late_dates
+//   [{ day, label, open_until }]; an older page just ignores it and stops at the usual close.
 //
 // Card or Google Pay: both come from Square's Web Payments SDK as a one-time token and are charged the same
 // way (pay → source_id). The page sends wallet: "google_pay" so the receipt line reads "Google Pay · VISA ····1234".
@@ -270,6 +275,8 @@ let printPlaced: Record<string, boolean> = {};
 // CLOSED DATES (v14) ride along with the switch: same read, same 10 s, same "last known answer stands".
 type Closed = { day: string; shop: "all" | Shop; label: string | null; close: number | null };
 let closedDates: Closed[] = [];
+type Late = { day: string; shop: "all" | Shop; label: string | null; until: number };
+let lateDates: Late[] = [];
 // SHIPPING (v16) rides along too: same read, same 10 s, same "last known answer stands".
 type Service = "ground" | "air";
 type Tier = { first_cents: number; each_cents: number };
@@ -354,7 +361,7 @@ function parseShip(raw: any): ShipCfg | null {
 async function refreshSwitch() {
   if (Date.now() - switchAt < 10_000) return;
   try {
-    const { data, error } = await admin.from("site_content").select("key, data").in("key", ["online_ordering", "order_closed_dates", "order_shipping", "shirt_shop", "order_print"]);
+    const { data, error } = await admin.from("site_content").select("key, data").in("key", ["online_ordering", "order_closed_dates", "order_late_dates", "order_shipping", "shirt_shop", "order_print"]);
     if (error) throw error;
     const row = (k: string): any => (data ?? []).find((r: any) => r.key === k)?.data ?? {};
     const d: any = row("online_ordering");
@@ -367,6 +374,14 @@ async function refreshSwitch() {
       .map((x: any) => ({
         day: String(x.day), shop: String(x.shop ?? "all") as Closed["shop"], label: x.label ? String(x.label).trim().slice(0, 40) || null : null,
         close: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(x.close_at ?? "")) ? hm(x.close_at) : null,
+      }));
+    const lt: any = row("order_late_dates");
+    lateDates = (Array.isArray(lt?.dates) ? lt.dates : [])
+      .filter((x: any) => /^\d{4}-\d{2}-\d{2}$/.test(String(x?.day ?? "")) && ["all", "memphis", "nashville"].includes(String(x?.shop ?? "all"))
+        && /^([01]\d|2[0-3]):[0-5]\d$/.test(String(x?.open_until ?? "")))
+      .map((x: any) => ({
+        day: String(x.day), shop: String(x.shop ?? "all") as Late["shop"], label: x.label ? String(x.label).trim().slice(0, 40) || null : null,
+        until: hm(x.open_until),
       }));
     shipCfg = parseShip(row("order_shipping"));
     { // shirts (v19.4)
@@ -398,6 +413,28 @@ function closedFor(shop: Shop, tz = TZ) {
     const c = closedOn(shop, day)!;
     return { day, label: c.label, close_at: c.close == null ? null : `${pad2(Math.floor(c.close / 60))}:${pad2(c.close % 60)}` };
   });
+}
+// OPEN LATE: the latest open_until for this shop on this shop-local day, or null
+function lateOn(shop: Shop, day: string): number | null {
+  const hits = lateDates.filter((c) => c.day === day && (c.shop === "all" || c.shop === shop));
+  return hits.length ? Math.max(...hits.map((c) => c.until)) : null;
+}
+function lateFor(shop: Shop, tz = TZ) {
+  const today = localDate(Date.now(), tz);
+  const days = [...new Set(lateDates.filter((c) => c.day >= today && (c.shop === "all" || c.shop === shop)).map((c) => c.day))].sort();
+  return days.map((day) => {
+    const u = lateOn(shop, day)!, label = lateDates.find((c) => c.day === day && (c.shop === "all" || c.shop === shop) && c.label)?.label ?? null;
+    return { day, label, open_until: `${pad2(Math.floor(u / 60))}:${pad2(u % 60)}` };
+  });
+}
+// the weekly hours with the day of ms stretched to its open_until (its last period on that weekday runs later)
+function hoursAt(shop: Shop, hours: Hours, ms: number, tz = TZ): Hours {
+  const until = lateOn(shop, localDate(ms, tz));
+  if (until == null) return hours;
+  const dow = zparts(ms, tz).dow, mine = hours.filter((h) => h.d === dow);
+  if (!mine.length) return hours;
+  const last = mine.reduce((a, b) => (b.close > a.close ? b : a));
+  return hours.map((h) => (h === last && until > h.close ? { ...h, close: until } : h));
 }
 const clockOf = (mins: number) => { const h = Math.floor(mins / 60), m = mins % 60; return `${h % 12 || 12}${m ? ":" + pad2(m) : ""} ${h >= 12 ? "PM" : "AM"}`; };
 const closedDayMsg = (c: Closed, when: string) => `We're closed ${when}${c.label ? ` (${c.label})` : ""}. Please pick another day.`;
@@ -847,6 +884,7 @@ function publicMenu(m: Menu, e: Env) {
     location: m.location,
     rules: RULES,
     closed_dates: closedFor(m.shop, m.location.tz),
+    late_dates: lateFor(m.shop, m.location.tz),
     sections: m.sections.map((s) => ({ id: s.id, name: s.name, blurb: s.id === "special" ? specialBlurb(s.items.map((id) => m.items[id])) : s.blurb, catering: !!s.catering, items: s.items })),
     items: Object.fromEntries(Object.values(m.items).map((it) => [it.id, {
       id: it.id, name: it.name, desc: it.desc, meta: it.meta, min_qty: it.min_qty, img: it.img, catering: it.catering, preorder: it.preorder, window: it.window, sold_out: it.sold_out,
@@ -964,7 +1002,7 @@ function checkPickup(m: Menu, p: any, lines: Line[]): Pickup {
       const p0 = zparts(now, tz);
       if (p0.hh * 60 + p0.mm + RULES.asap_minutes > (shutToday.close as number)) throw new PublicError(earlyMsg(shutToday, "today"), 409);
     }
-    if (!openNow(m.location.hours, now, tz)) throw new PublicError("We can't do ASAP right now — please schedule a pickup time.", 409);
+    if (!openNow(hoursAt(m.shop, m.location.hours, now, tz), now, tz)) throw new PublicError("We can't do ASAP right now — please schedule a pickup time.", 409);
     return { asap: true, ms: now + RULES.asap_minutes * 60000 };
   }
   const ms = Date.parse(String(p?.at ?? ""));
@@ -991,7 +1029,7 @@ function checkPickup(m: Menu, p: any, lines: Line[]): Pickup {
     const pz = zparts(ms, tz);
     if (pz.hh * 60 + pz.mm > (shutDay.close as number) - RULES.close_buffer) throw new PublicError(earlyMsg(shutDay, "on " + fmtDay(localDate(ms, tz))), 409);
   }
-  if (!isSlot(m.location.hours, ms, tz)) throw new PublicError("We're closed then. Please pick another pickup time.", 409);
+  if (!isSlot(hoursAt(m.shop, m.location.hours, ms, tz), ms, tz)) throw new PublicError("We're closed then. Please pick another pickup time.", 409);
   return { asap: false, ms };
 }
 
