@@ -36,7 +36,8 @@ const CRON_KEY = Deno.env.get("PORTAL_CRON_KEY") ?? "";
 // ── Shared admin check ────────────────────────────────────────────
 // An authenticated Supabase user whose email is the master email, or is
 // 'approved' in public.app_users, is an admin on every Greys site.
-const MASTER_EMAIL = "bbearo@gmail.com";
+// Master admin email lives in the MASTER_EMAIL edge-function secret (kept out of the code).
+const MASTER_EMAIL = (Deno.env.get("MASTER_EMAIL") ?? "").trim().toLowerCase();
 async function requesterEmail(req: Request): Promise<string> {
   const auth = req.headers.get("authorization") || "";
   const token = auth.replace(/^Bearer\s+/i, "").trim();
