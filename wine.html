@@ -358,7 +358,14 @@ function syncNote(){
 let IX = null;
 function index(){
   const sales = new Map();               // wine_id -> Map(day -> {g, b})
-  for (const r of S.daily){ if (!sales.has(r.wine_id)) sales.set(r.wine_id, new Map()); sales.get(r.wine_id).set(r.day, { g: Number(r.glasses)||0, b: Number(r.bottles)||0 }); }
+  // a Square item can count as another wine (wine_items.sales_into), e.g. Corte Fiore rung up under the Abbondanza button
+  const into = new Map(S.items.filter(w => w.sales_into).map(w => [w.id, Number(w.sales_into)]));
+  for (const r of S.daily){
+    const id = into.get(r.wine_id) || r.wine_id;
+    if (!sales.has(id)) sales.set(id, new Map());
+    const m = sales.get(id), cur = m.get(r.day) || { g: 0, b: 0 };
+    m.set(r.day, { g: cur.g + (Number(r.glasses)||0), b: cur.b + (Number(r.bottles)||0) });
+  }
   const days = new Map(S.days.map(d => [d.day, d]));
   const count = new Map(S.counts.map(c => [c.wine_id, c]));
   const weeks = S.weeks.slice().sort((a, b) => a.week_start < b.week_start ? -1 : 1);
@@ -738,7 +745,7 @@ function renderWines(){
         <label class="fld"><span>Case size</span><input class="txt" data-f="case_size" type="number" inputmode="numeric" value="${w.case_size}"></label>
         <label class="fld"><span>Cost / btl</span><input class="txt" data-f="unit_cost" type="number" inputmode="decimal" step="0.01" value="${w.unit_cost ?? ''}" placeholder="$"></label>
         <div class="full"><label class="switch"><input type="checkbox" data-f="active" ${w.active ? 'checked' : ''}> On the weekly sheet</label>
-          <span class="muted" style="font-size:.78rem;margin-left:auto">Square: ${esc(w.square_name)}</span></div>
+          <span class="muted" style="font-size:.78rem;margin-left:auto">Square: ${esc(w.square_name)}${w.sales_into && wineById(Number(w.sales_into)) ? ` · sales count as ${esc(wineById(Number(w.sales_into)).name)}` : ''}${S.items.filter(x => Number(x.sales_into) === w.id).map(x => ` · also counts ${esc(x.square_name)} sales`).join('')}</span></div>
       </div>`).join('') || '<div class="empty">Nothing here.</div>'}`;
   el.querySelectorAll('[data-wf]').forEach(b => b.onclick = () => { wineFilter = b.dataset.wf; renderWines(); });
   $('#syncSq').onclick = async () => { try { const r = await call('sync-catalog'); toast(r.added ? `${r.added} new wine${r.added===1?'':'s'} found (off the sheet until they sell).` : 'No new wines in Square.'); await load(); } catch(e){ toast(e.message); } };
