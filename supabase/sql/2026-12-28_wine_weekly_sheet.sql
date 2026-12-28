@@ -77,3 +77,7 @@ select cron.alter_job((select jobid from cron.job where jobname = 'wine-orders-w
 alter table public.wine_items add column if not exists sales_into bigint references public.wine_items(id) on delete set null;
 update public.wine_items set sales_into = (select id from public.wine_items where name ilike 'Corte Fiore%' and location = 'memphis' limit 1)
 where location = 'memphis' and square_name = 'MONTEPULCIANO - Abbondanza';
+
+-- The rep text is editable in Settings (blank = standard wording in the function).
+alter table public.wine_settings add column if not exists sms_template text not null default '';
+alter table public.wine_settings add column if not exists sms_line text not null default '';

@@ -777,11 +777,54 @@ function renderSettings(){
         <label class="fld"><span>Wine per flight (oz)</span><input class="txt" id="stFlOz" type="number" inputmode="decimal" step="0.5" value="${esc(s.flight_oz ?? 6)}"></label>
       </div>
       <button class="btn btn-gold" id="stSave" style="margin-top:14px">Save settings</button>
+    </div>
+    <div class="card" id="smsCard">
+      <h3 style="font-size:1rem;margin-bottom:4px">Text to the wine reps</h3>
+      <p class="muted" style="font-size:.84rem;margin-bottom:10px">What each rep gets when you send an order. Tap a tag to drop it in; it's filled in per rep. Leave a box empty to use the standard wording.</p>
+      <label class="fld"><span>Message</span><textarea class="txt" id="smsTpl" rows="5" style="width:100%;min-height:110px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r);font-size:1rem;resize:vertical;font-family:inherit" placeholder="${esc(DEFAULT_SMS)}">${esc(s.sms_template || '')}</textarea></label>
+      <div class="filter" style="margin:8px 0 12px">${[['{rep}','Rep first name'],['{rep_full}','Rep full name'],['{company}','Company'],['{shop}','GREYS + location'],['{order}','The wine list'],['{cases}','Total cases'],['{sign}','Your sign-off']].map(([t, l]) => `<button class="chip" data-tag="${t}" title="${l}">${t}</button>`).join('')}</div>
+      <label class="fld"><span>Each wine on the list ({order})</span><input class="txt" id="smsLine" value="${esc(s.sms_line || '')}" placeholder="${esc(DEFAULT_LINE)}"></label>
+      <div class="filter" style="margin:8px 0 4px">${[['{cases}','Cases'],['{wine}','Wine name'],['{bottles}','Bottles'],['{case_size}','Bottles per case']].map(([t, l]) => `<button class="chip" data-ltag="${t}" title="${l}">${t}</button>`).join('')}</div>
+      <div class="msg"><div class="to" id="smsTo"></div><pre id="smsPrev"></pre></div>
+      <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">
+        <button class="btn btn-gold" id="smsSave">Save rep text</button>
+        <button class="btn" id="smsReset">Back to standard wording</button>
+      </div>
     </div>`;
+  const tplEl = $('#smsTpl'), lineEl = $('#smsLine');
+  // drop a tag in at the cursor (an empty box starts from the standard wording)
+  const insert = (el, t) => { const focused = el === document.activeElement; if (!el.value) el.value = el.placeholder; const a = focused ? el.selectionStart : el.value.length, b = focused ? el.selectionEnd : a; el.value = el.value.slice(0, a) + t + el.value.slice(b); el.focus(); el.setSelectionRange(a + t.length, a + t.length); smsPreview(); };
+  document.querySelectorAll('[data-tag]').forEach(b => b.onmousedown = e => { e.preventDefault(); insert(tplEl, b.dataset.tag); });
+  document.querySelectorAll('[data-ltag]').forEach(b => b.onmousedown = e => { e.preventDefault(); insert(lineEl, b.dataset.ltag); });
+  tplEl.oninput = smsPreview; lineEl.oninput = smsPreview; $('#stSign').addEventListener('input', smsPreview);
+  $('#smsSave').onclick = async () => {
+    try { await call('save-settings', { settings: { sms_template: tplEl.value.trim(), sms_line: lineEl.value.trim(), sign_off: $('#stSign').value } }); S.settings = { ...S.settings, sms_template: tplEl.value.trim(), sms_line: lineEl.value.trim(), sign_off: $('#stSign').value }; toast('Rep text saved. Your next order uses it.'); }
+    catch(e){ toast(e.message); }
+  };
+  $('#smsReset').onclick = () => { tplEl.value = ''; lineEl.value = ''; smsPreview(); toast('Tap Save rep text to keep the standard wording.'); };
+  smsPreview();
   $('#stSave').onclick = async () => {
     try { await call('save-settings', { settings: { notify_phone: $('#stPhone').value, buffer: $('#stBuf').value, sign_off: $('#stSign').value, flight_oz: $('#stFlOz').value } }); toast('Settings saved.'); await load(); }
     catch(e){ toast(e.message); }
   };
+}
+
+// the rep text, filled the same way the wine-orders function does it
+const DEFAULT_SMS = "Hi {rep}, wine order for {shop}:\n{order}\nPlease confirm & let me know delivery day. Thanks! – {sign}";
+const DEFAULT_LINE = '• {cases} cs {wine} ({bottles} btl)';
+const fillTpl = (t, v) => t.replace(/\{(\w+)\}/g, (m, k) => (k in v ? String(v[k]) : m));
+function smsPreview(){
+  const tpl = ($('#smsTpl').value.trim()) || DEFAULT_SMS, lt = $('#smsLine').value.trim();
+  // preview with this week's order for the rep with the most on it, else a made-up one
+  const byRep = new Map();
+  S.items.filter(w => w.active && w.rep_id).map(lineFor).filter(l => l.cases > 0).forEach(l => { if (!byRep.has(l.w.rep_id)) byRep.set(l.w.rep_id, []); byRep.get(l.w.rep_id).push(l); });
+  let rep = null, rows = [];
+  for (const [id, ls] of byRep) if (ls.length > rows.length) { rep = repById(id); rows = ls.map(l => ({ name: l.w.name, qty: l.cases, cs: caseSize(l.w) })); }
+  if (!rep) { rep = S.reps.find(r => r.active) || { name: 'Nick', company: 'Advintage', phone: '' }; rows = [{ name: 'Charme de Loire Sauvignon Blanc', qty: 1, cs: 12 }, { name: 'Birichino Malvasia Bianca', qty: 2, cs: 12 }]; }
+  const list = rows.map(r => !lt ? (r.cs === 1 ? `• ${r.qty} btl ${r.name}` : `• ${r.qty} cs ${r.name} (${r.qty * r.cs} btl)`) : fillTpl(lt, { wine: r.name, cases: r.qty, bottles: r.qty * r.cs, case_size: r.cs })).join('\n');
+  const body = fillTpl(tpl, { rep: String(rep.name).split(' ')[0], rep_full: rep.name, company: rep.company || '', shop: 'GREYS ' + (LOC.charAt(0).toUpperCase() + LOC.slice(1)), order: list, cases: rows.reduce((t, r) => t + r.qty, 0), sign: $('#stSign').value || 'GREYS' }).trim();
+  $('#smsTo').innerHTML = `Preview: ${esc(rep.name)} <span>${byRep.size ? 'with this week\'s order' : 'sample order'} · ${body.length} characters</span>`;
+  $('#smsPrev').textContent = body;
 }
 
 /* ── wiring ──────────────────────────────────────────────── */
