@@ -144,6 +144,26 @@ table.ws{ border-collapse:separate; border-spacing:0; width:100%; font-size:12px
 .legend{ font-size:11.5px; color:var(--sub); margin-top:8px; line-height:1.5; }
 .legend b{ color:var(--ink); }
 
+/* wines list */
+.ws.wl td{ padding:1px 4px; }
+.ws.wl td.on, .ws.wl th.on{ text-align:center; }
+.ws.wl td.on input{ width:16px; height:16px; accent-color:var(--ink); }
+.ws.wl td.nm{ padding:1px 3px; min-width:220px; max-width:none; }
+.ws.wl td.nm input{ width:100%; min-width:200px; height:23px; border:1px solid transparent; border-radius:2px; padding:0 4px; font-size:12px; font-weight:600; background:transparent; }
+.ws.wl td.sel select{ height:23px; border:1px solid transparent; border-radius:2px; font-size:12px; background:transparent; max-width:170px; padding:0 2px; }
+.ws.wl td.sel.none select{ color:var(--wax); font-weight:700; border-color:#f0c9c3; }
+.ws.wl td.ni input{ width:52px; height:23px; border:1px solid transparent; border-radius:2px; text-align:right; padding:0 4px; font-size:12px; background:transparent; -moz-appearance:textfield; }
+.ws.wl td.ni input::-webkit-inner-spin-button{ -webkit-appearance:none; }
+.ws.wl input:hover, .ws.wl select:hover{ border-color:var(--line); background:#fff; }
+.ws.wl input:focus, .ws.wl select:focus{ outline:none; border-color:var(--gold); background:#fff; box-shadow:0 0 0 2px var(--gold-soft); }
+.ws.wl input.ok, .ws.wl select.ok{ border-color:var(--green); background:#e2f4ec; }
+.ws.wl input.err{ border-color:var(--wax); background:#f9e6e3; }
+.ws.wl td.sq{ text-align:left; color:var(--sub); max-width:220px; overflow:hidden; text-overflow:ellipsis; font-size:11px; }
+.ws.wl tr.off td{ opacity:1; }
+.ws.wl tr.off td:not(.on){ color:var(--sub); }
+.ws.wl tr.off td.nm input{ color:var(--sub); font-weight:500; }
+@media (max-width:700px){ .ws.wl td.nm{ min-width:150px; } .ws.wl td.nm input{ min-width:140px; } }
+
 /* orders tab */
 .olist{ font-size:13px; }
 .ocard{ border:1px solid var(--line-soft); border-radius:var(--r); padding:10px 12px; margin-bottom:8px; }
@@ -726,41 +746,71 @@ function renderReps(){
 }
 
 /* ── WINES ───────────────────────────────────────────────── */
+let wineQ = '';
 function renderWines(){
   const el = $('#tab-wines');
-  const list = S.items.filter(w => wineFilter === 'all' ? true : wineFilter === 'on' ? w.active : wineFilter === 'norep' ? w.active && !w.rep_id : !w.active);
-  const repOpts = sel => '<option value="">No rep</option>' + S.reps.filter(r => r.active || r.id === sel).map(r => `<option value="${r.id}" ${r.id === sel ? 'selected' : ''}>${esc(r.name)}${r.company ? ' (' + esc(r.company) + ')' : ''}</option>`).join('');
-  const f = (k, lbl) => `<button class="chip" data-wf="${k}" aria-pressed="${wineFilter === k}">${lbl}</button>`;
+  const q = wineQ.trim().toLowerCase();
+  const order = Object.fromEntries(KINDS.map(([k], i) => [k, i]));
+  const list = S.items
+    .filter(w => wineFilter === 'all' ? true : wineFilter === 'on' ? w.active : wineFilter === 'norep' ? w.active && !w.rep_id : !w.active)
+    .filter(w => !q || (w.name + ' ' + w.square_name).toLowerCase().includes(q))
+    .sort((a, b) => (b.active - a.active) || (order[a.kind||'other'] - order[b.kind||'other']) || a.name.localeCompare(b.name));
+  const repOpts = sel => '<option value="">—</option>' + S.reps.filter(r => r.active || r.id === sel).map(r => `<option value="${r.id}" ${r.id === sel ? 'selected' : ''}>${esc(r.company || r.name)}${r.company ? ' · ' + esc(r.name) : ''}</option>`).join('');
+  const f = (k, lbl, n) => `<button class="chip" data-wf="${k}" aria-pressed="${wineFilter === k}">${lbl} <span class="muted">${n}</span></button>`;
+  const lw = lastFullWeek(), from4 = addDays(lw.start, -21);
+  const per = w => usage(w, from4, lw.end).used / 4;
+  const cnt = { on: S.items.filter(w => w.active).length, norep: S.items.filter(w => w.active && !w.rep_id).length, off: S.items.filter(w => !w.active).length, all: S.items.length };
+  const num = (w, k, step, ph) => `<input type="number" inputmode="decimal" step="${step}" data-f="${k}" value="${w[k] ?? ''}" ${ph ? `placeholder="${ph}"` : ''} aria-label="${k}">`;
   el.innerHTML = `
-    <div class="week"><div><h2>Wines</h2><div class="meta">Pulled from the Square Wine category. A wine joins the sheet the first week it sells. Retail Wine stays out.</div></div>
-      <button class="btn btn-sm" id="syncSq">Check Square for new wines</button></div>
-    <div class="filter">${f('on','On the sheet')}${f('norep','Missing a rep')}${f('off','Off the sheet')}${f('all','All')}</div>
-    ${list.map(w => `
-      <div class="card wine-ed ${w.active ? '' : 'off'}" data-w="${w.id}" style="border-left:6px solid var(--k-${w.kind||'other'})">
-        <label class="fld"><span>Name on the order</span><input class="txt" data-f="name" value="${esc(w.name)}"></label>
-        <label class="fld"><span>Style</span><select class="txt" data-f="kind">${KINDS.map(([k,l]) => `<option value="${k}" ${w.kind===k?'selected':''}>${l}</option>`).join('')}</select></label>
-        <label class="fld"><span>Rep</span><select class="txt" data-f="rep_id">${repOpts(w.rep_id)}</select></label>
-        <label class="fld"><span>Pours / btl</span><input class="txt" data-f="pours_per_bottle" type="number" inputmode="decimal" value="${w.pours_per_bottle}"></label>
-        <label class="fld"><span>Min par</span><input class="txt" data-f="min_par" type="number" inputmode="numeric" value="${w.min_par}"></label>
-        <label class="fld"><span>Case size</span><input class="txt" data-f="case_size" type="number" inputmode="numeric" value="${w.case_size}"></label>
-        <label class="fld"><span>Cost / btl</span><input class="txt" data-f="unit_cost" type="number" inputmode="decimal" step="0.01" value="${w.unit_cost ?? ''}" placeholder="$"></label>
-        <div class="full"><label class="switch"><input type="checkbox" data-f="active" ${w.active ? 'checked' : ''}> On the weekly sheet</label>
-          <span class="muted" style="font-size:.78rem;margin-left:auto">Square: ${esc(w.square_name)}${w.sales_into && wineById(Number(w.sales_into)) ? ` · sales count as ${esc(wineById(Number(w.sales_into)).name)}` : ''}${S.items.filter(x => Number(x.sales_into) === w.id).map(x => ` · also counts ${esc(x.square_name)} sales`).join('')}</span></div>
-      </div>`).join('') || '<div class="empty">Nothing here.</div>'}`;
+    <div class="tools">
+      ${f('on','On the sheet',cnt.on)}${f('norep','Missing a rep',cnt.norep)}${f('off','Off',cnt.off)}${f('all','All',cnt.all)}
+      <span class="sep"></span>
+      <input type="search" id="wq" placeholder="Find a wine" value="${esc(wineQ)}" style="height:30px;padding:0 8px;border:1px solid var(--line);border-radius:var(--r);font-size:12.5px;width:180px">
+      <span class="sep"></span>
+      <button class="btn btn-sm" id="syncSq">Check Square for new wines</button>
+      <span class="synced">Changes save as you go.</span>
+    </div>
+    <div class="sheetwrap"><table class="ws wl">
+      <thead><tr>
+        <th class="on">On</th><th class="nm">Name on the order<small>what the rep sees</small></th>
+        <th style="text-align:left">Style</th><th style="text-align:left">Rep</th>
+        <th>Pours<small>per btl</small></th><th>Min<small>par</small></th><th>Case<small>btl</small></th><th>Cost<small>per btl</small></th>
+        <th class="rng">Used/wk<small>last 4 wks</small></th><th style="text-align:left">Square item</th>
+      </tr></thead>
+      <tbody>${list.map(w => { const u = per(w); return `
+        <tr data-w="${w.id}" class="${w.active ? '' : 'off'}" style="--k:var(--k-${w.kind||'other'})">
+          <td class="on"><input type="checkbox" data-f="active" ${w.active ? 'checked' : ''} aria-label="On the sheet"></td>
+          <td class="nm"><input type="text" data-f="name" value="${esc(w.name)}" aria-label="Name"></td>
+          <td class="sel"><select data-f="kind">${KINDS.map(([k,l]) => `<option value="${k}" ${w.kind===k?'selected':''}>${l}</option>`).join('')}</select></td>
+          <td class="sel ${w.active && !w.rep_id ? 'none' : ''}"><select data-f="rep_id">${repOpts(w.rep_id)}</select></td>
+          <td class="ni">${num(w,'pours_per_bottle','0.5')}</td>
+          <td class="ni">${num(w,'min_par','1')}</td>
+          <td class="ni">${num(w,'case_size','1')}</td>
+          <td class="ni">${num(w,'unit_cost','0.01','$')}</td>
+          <td class="rng ${u ? '' : 'zero'}">${u ? n1(u) : '·'}</td>
+          <td class="sq" title="${esc(w.square_name)}">${esc(w.square_name)}</td>
+        </tr>`; }).join('') || `<tr><td colspan="10" class="empty" style="text-align:center">Nothing here.</td></tr>`}</tbody>
+    </table></div>
+    <div class="legend">The list comes from the Square Wine category (Retail Wine stays out). A new wine starts off the sheet and turns on the first week it sells; turning one off keeps it off. <b>Pours per bottle</b> turns glasses into bottles, <b>Min par</b> is the least the order will aim for, <b>Case</b> is bottles per case.</div>`;
   el.querySelectorAll('[data-wf]').forEach(b => b.onclick = () => { wineFilter = b.dataset.wf; renderWines(); });
+  const wq = $('#wq'); wq.oninput = () => { wineQ = wq.value; const pos = wq.selectionStart; renderWines(); const n = $('#wq'); n.focus(); n.setSelectionRange(pos, pos); };
   $('#syncSq').onclick = async () => { try { const r = await call('sync-catalog'); toast(r.added ? `${r.added} new wine${r.added===1?'':'s'} found (off the sheet until they sell).` : 'No new wines in Square.'); await load(); } catch(e){ toast(e.message); } };
-  el.querySelectorAll('[data-w] [data-f]').forEach(inp => inp.addEventListener('change', async () => {
-    const id = +inp.closest('[data-w]').dataset.w, k = inp.dataset.f;
-    const val = inp.type === 'checkbox' ? inp.checked : inp.value;
-    try {
-      await call('save-item', { item: { id, [k]: val } });
-      const w = wineById(id); w[k] = k === 'rep_id' ? (val ? Number(val) : null) : (inp.type === 'number' ? (val === '' ? null : Number(val)) : val);
-      if (k === 'active' || k === 'kind') renderWines();
-      $('#saved').textContent = 'Saved';
-      if (['active','kind','pours_per_bottle','min_par','case_size'].includes(k)) index();
-      toast('Saved.');
-    } catch(e){ toast(e.message); }
-  }));
+  el.querySelectorAll('[data-w] [data-f]').forEach(inp => {
+    if (inp.tagName === 'INPUT' && inp.type !== 'checkbox') inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); });
+    inp.addEventListener('change', async () => {
+      const id = +inp.closest('[data-w]').dataset.w, k = inp.dataset.f;
+      const val = inp.type === 'checkbox' ? inp.checked : inp.value;
+      inp.classList.remove('ok', 'err');
+      try {
+        await call('save-item', { item: { id, [k]: val } });
+        const w = wineById(id); w[k] = k === 'rep_id' ? (val ? Number(val) : null) : (inp.type === 'number' ? (val === '' ? null : Number(val)) : val);
+        if (['active','kind','pours_per_bottle','min_par','case_size'].includes(k)) index();
+        if (k === 'active' || k === 'kind' || k === 'rep_id') renderWines();
+        else { inp.classList.add('ok'); setTimeout(() => inp.classList.remove('ok'), 1200); }
+        $('#saved').textContent = 'Saved';
+      } catch(e){ inp.classList.add('err'); toast(e.message); }
+    });
+  });
 }
 
 /* ── SETTINGS ────────────────────────────────────────────── */
