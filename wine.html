@@ -14,13 +14,11 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <style>
 /* ══════════════════════════════════════════════════════════════════
-   GREYS WINE ORDER — weekly order sheet, no weekly count.
-   Tuesday: the wine-orders cron pulls last week's Square sales (glasses,
-   bottles and flights) and carries inventory forward: last week's on hand
-   + what was ordered − what was used. Order = target − on hand.
-   Pick which wines went into the flights, check the order, then "Text the
-   reps" (each rep gets only their own lines) or mark it ordered.
-   A count is only needed once per wine to start, or to correct drift.
+   GREYS WINE ORDER — a spreadsheet of Square wine sales, week by week.
+   Sales are pulled every Sunday (and whenever the page opens) into daily
+   rows. Pick the date range to order from; on hand = last count + cases
+   ordered since − bottles used since; order = cases back up to target.
+   Type a count in any row at any time and it saves.
    ══════════════════════════════════════════════════════════════════ */
 :root{
   --paper:#ffffff; --cream:#faf7f0; --gold:#E0A21C; --gold-soft:#f7e9c8;
@@ -62,61 +60,108 @@ input.txt:focus, select.txt:focus{ outline:none; border-color:var(--gold); box-s
 .tabs{ display:flex; gap:4px; padding:0 16px; border-bottom:1px solid var(--line-soft); background:#fff; overflow-x:auto; }
 .tab{ min-height:46px; padding:0 14px; font-weight:700; font-size:.92rem; color:var(--sub); border-bottom:3px solid transparent; white-space:nowrap; }
 .tab[aria-selected="true"]{ color:var(--ink); border-bottom-color:var(--ink); }
-main{ max-width:880px; margin:0 auto; padding:18px 16px 140px; }
+main{ max-width:1280px; margin:0 auto; padding:14px 12px 90px; }
 
-/* week header */
-.week{ display:flex; align-items:flex-end; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
-.week h2{ font-size:1.5rem; font-weight:900; letter-spacing:-.5px; line-height:1.15; }
-.week .meta{ font-size:.88rem; color:var(--sub); margin-top:4px; }
-.status{ display:inline-block; padding:3px 10px; border-radius:20px; font-size:.75rem; font-weight:700; background:var(--gold-soft); color:#7a5300; margin-left:6px; vertical-align:middle; }
-.status.sent{ background:#e2f4ec; color:var(--green); }
-.how{ font-size:.86rem; color:var(--sub); background:var(--cream); border-radius:var(--r); padding:10px 12px; margin-bottom:16px; line-height:1.45; }
+/* page header */
+.week{ display:flex; align-items:flex-end; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+.week h2{ font-size:1.3rem; font-weight:900; letter-spacing:-.4px; line-height:1.15; }
+.week .meta{ font-size:.82rem; color:var(--sub); margin-top:3px; }
 
-/* count list */
-.group{ margin-top:22px; }
-.group h3{ font-size:1rem; font-weight:800; margin-bottom:6px; display:flex; justify-content:space-between; align-items:baseline; }
-.group h3 small{ font-family:'Inter',sans-serif; font-weight:600; font-size:.8rem; color:var(--sub); }
-.row{ display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px 14px; align-items:center; padding:12px 12px 12px 16px; border:1px solid var(--line-soft); border-left:6px solid var(--k,#ccc); border-radius:var(--r); margin-bottom:8px; background:#fff; }
-.row.needs{ background:#fffcf3; }
-.wname{ font-weight:700; line-height:1.25; }
-.wsub{ font-size:.8rem; color:var(--sub); margin-top:3px; line-height:1.35; }
-.wsub b{ color:var(--ink); font-weight:700; }
-.norep{ color:var(--wax); font-weight:600; }
-.nums{ display:flex; gap:10px; align-items:flex-end; }
-.num{ display:flex; flex-direction:column; align-items:center; gap:3px; }
-.num label{ font-size:.7rem; color:var(--sub); font-weight:700; }
-.step{ display:flex; border:1px solid var(--line); border-radius:var(--r); overflow:hidden; }
-.step button{ width:38px; min-height:var(--tap); font-size:1.2rem; font-weight:700; background:var(--cream); }
-.step input{ width:52px; min-height:var(--tap); border:0; text-align:center; font-size:1.1rem; font-weight:700; -moz-appearance:textfield; }
-.step input::-webkit-inner-spin-button{ -webkit-appearance:none; }
-.step input:focus{ outline:none; background:var(--gold-soft); }
-.order{ width:64px; min-height:var(--tap); border:2px solid var(--ink); border-radius:var(--r); text-align:center; font-size:1.25rem; font-weight:900; font-family:'Archivo',sans-serif; }
-.order.zero{ border-color:var(--line); color:var(--sub); font-weight:700; }
-.order.over{ border-color:var(--gold); background:var(--gold-soft); }
-.est{ min-width:48px; text-align:center; padding-bottom:12px; line-height:1.1; }
-.est b{ display:block; font-size:1.1rem; font-weight:800; }
-.est small{ display:block; font-size:.66rem; color:var(--sub); font-weight:600; margin-top:2px; }
-.est.none b{ color:var(--wax); font-size:.8rem; }
-.step input.cnt::placeholder{ color:#b5b5b5; font-weight:500; font-size:.9rem; }
-.flights{ border:1px solid var(--line-soft); border-left:6px solid var(--gold); border-radius:var(--r); padding:12px 14px; margin-bottom:14px; background:#fff; }
-.flights h3{ font-size:1rem; font-weight:800; display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
-.flights h3 small{ font-family:'Inter',sans-serif; font-size:.78rem; font-weight:600; color:var(--sub); }
-.fl-row{ margin-top:12px; }
-.fl-row .lbl{ font-size:.82rem; font-weight:700; margin-bottom:6px; }
-.fl-row .lbl span{ color:var(--sub); font-weight:500; }
-.fl-chips{ display:flex; gap:6px; flex-wrap:wrap; }
-.fl-chips .chip{ min-height:34px; font-size:.8rem; padding:0 11px; }
-.fl-more{ font-size:.8rem; font-weight:700; color:var(--sub); text-decoration:underline; min-height:34px; padding:0 6px; }
-.num .csz{ font-size:.68rem; color:var(--sub); font-weight:600; }
-.tgt{ min-width:40px; text-align:center; font-size:1.1rem; font-weight:700; padding-bottom:12px; }
+/* toolbar over the sheet */
+.tools{ display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; font-size:12.5px; margin-bottom:8px; }
+.tools label{ display:inline-flex; align-items:center; gap:6px; font-weight:600; color:var(--sub); }
+.tools input[type=date], .tools select{ height:30px; padding:0 6px; border:1px solid var(--line); border-radius:var(--r); background:#fff; font-size:12.5px; color:var(--ink); font-weight:600; }
+.tools .chip{ min-height:28px; padding:0 10px; font-size:12px; }
+.tools .sep{ width:1px; align-self:stretch; background:var(--line-soft); }
+.tools .btn-sm{ min-height:30px; font-size:12px; padding:0 10px; }
+.synced{ font-size:12px; color:var(--sub); }
+.synced.busy{ color:#7a5300; font-weight:600; }
+
+/* flights strip */
+.fl{ border:1px solid var(--line-soft); border-left:4px solid var(--gold); border-radius:var(--r); padding:6px 10px; margin-bottom:8px; font-size:12px; }
+.fl-head{ display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; }
+.fl-head b{ font-size:12.5px; }
+.fl-sum{ color:var(--ink); }
+.fl-sum i{ font-style:normal; color:var(--sub); }
+.fl-head select{ height:26px; font-size:12px; border:1px solid var(--line); border-radius:var(--r); background:#fff; padding:0 4px; }
+.fl-row{ display:flex; align-items:flex-start; gap:8px; margin-top:5px; }
+.fl-row .lbl{ min-width:92px; font-weight:700; padding-top:4px; }
+.fl-row .lbl span{ display:block; font-weight:500; color:var(--sub); font-size:11px; }
+.fl-chips{ display:flex; gap:4px; flex-wrap:wrap; }
+.fl-chips .chip{ min-height:24px; font-size:11.5px; padding:0 8px; }
+.fl-more{ font-size:11.5px; font-weight:700; color:var(--sub); text-decoration:underline; padding:0 4px; min-height:24px; }
+
+/* the spreadsheet */
+.sheetwrap{ overflow:auto; border:1px solid var(--line); border-radius:var(--r); max-height:calc(100vh - 250px); }
+table.ws{ border-collapse:separate; border-spacing:0; width:100%; font-size:12px; font-variant-numeric:tabular-nums; }
+.ws th, .ws td{ width:1%; padding:3px 6px; border-bottom:1px solid var(--line-soft); border-right:1px solid var(--line-soft); white-space:nowrap; text-align:right; height:27px; }
+.ws thead th{ position:sticky; top:0; z-index:3; background:#f4f1ea; font-weight:700; font-size:11px; color:#3a3a3a; text-align:right; border-bottom:1px solid var(--line); vertical-align:bottom; line-height:1.15; }
+.ws thead th small{ display:block; font-weight:500; color:var(--sub); font-size:10px; }
+.ws th.nm, .ws td.nm{ width:auto; text-align:left; position:sticky; left:0; z-index:2; background:#fff; max-width:230px; min-width:150px; overflow:hidden; text-overflow:ellipsis; }
+.ws thead th.nm{ z-index:4; background:#f4f1ea; }
+.ws td.nm{ border-left:4px solid var(--k,#ccc); font-weight:600; }
+.ws td.nm small{ font-weight:500; color:var(--sub); margin-left:4px; }
+.ws td.rep{ text-align:left; color:var(--sub); max-width:90px; overflow:hidden; text-overflow:ellipsis; }
+.ws td.rep.none{ color:var(--wax); font-weight:600; }
+.ws .wk{ min-width:44px; }
+.ws .wk.cur{ background:#fbf9f3; }
+.ws td.zero{ color:#c4c4c4; }
+.ws .rng{ background:#fff7e3; font-weight:700; }
+.ws thead .rng{ background:#f7e9c8; }
+.ws .inv{ background:#f3f8f5; }
+.ws thead .inv{ background:#dcefe5; }
+.ws .ord{ background:#f6f6f6; }
+.ws thead .ord{ background:#e6e6e6; }
+.ws td.cnt{ padding:1px 3px; }
+.ws td.cnt input, .ws td.oc input{ width:50px; height:22px; border:1px solid var(--line); border-radius:2px; text-align:right; padding:0 4px; font-size:12px; font-weight:700; background:#fff; -moz-appearance:textfield; }
+.ws td.cnt input::-webkit-inner-spin-button, .ws td.oc input::-webkit-inner-spin-button{ -webkit-appearance:none; }
+.ws td.cnt input:focus, .ws td.oc input:focus{ outline:none; border-color:var(--gold); box-shadow:0 0 0 2px var(--gold-soft); }
+.ws td.cnt input.ok{ border-color:var(--green); background:#e2f4ec; }
+.ws td.cnt input.err{ border-color:var(--wax); background:#f9e6e3; }
+.ws td.cnt small{ display:inline-block; min-width:32px; text-align:left; color:var(--sub); font-size:10.5px; margin-left:3px; }
+.ws td.oh b{ font-weight:700; }
+.ws td.oh.none{ color:var(--wax); font-weight:600; font-size:11px; }
+.ws td.oh.low b{ color:var(--wax); }
+.ws td.oc input{ width:40px; font-weight:800; }
+.ws td.oc input.set{ border-color:var(--gold); background:var(--gold-soft); }
+.ws td.oc input.zero::placeholder{ color:#c4c4c4; }
+.ws td.oc input::placeholder{ color:var(--ink); font-weight:800; opacity:1; }
+.ws td.btl{ color:var(--sub); }
+.ws tr.grp td{ background:#faf8f3; font-weight:800; font-size:11.5px; text-align:left; position:sticky; left:0; color:#3a3a3a; letter-spacing:.2px; }
+.ws tr.grp td span{ font-weight:600; color:var(--sub); margin-left:8px; }
+.ws tr.flt td{ background:#fffcf3; color:#7a5300; font-weight:600; }
+.ws tr.flt td.nm{ background:#fffcf3; border-left-color:var(--gold); }
+.ws tr.tot td{ background:#f4f1ea; font-weight:800; border-top:1px solid var(--line); position:sticky; bottom:0; z-index:1; }
+.ws tr.tot td.nm{ z-index:2; background:#f4f1ea; border-left-color:transparent; }
+.ws tbody tr:hover td{ background:#fbfaf6; }
+.ws tbody tr:hover td.nm{ background:#fbfaf6; }
+.ws tr.off td{ opacity:.5; }
+@media (max-width:700px){
+  .ws .rep{ display:none; }
+  .ws th.nm, .ws td.nm{ max-width:128px; min-width:110px; }
+  .sheetwrap{ max-height:calc(100vh - 300px); }
+}
+.legend{ font-size:11.5px; color:var(--sub); margin-top:8px; line-height:1.5; }
+.legend b{ color:var(--ink); }
+
+/* orders tab */
+.olist{ font-size:13px; }
+.ocard{ border:1px solid var(--line-soft); border-radius:var(--r); padding:10px 12px; margin-bottom:8px; }
+.ocard h3{ font-size:.95rem; display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; }
+.ocard h3 small{ font-family:'Inter',sans-serif; font-weight:500; color:var(--sub); font-size:12px; }
+.ocard table{ width:100%; border-collapse:collapse; margin-top:6px; font-size:12px; }
+.ocard td{ padding:2px 4px; border-bottom:1px solid var(--line-soft); }
+.ocard td.r{ text-align:right; }
+.ocard .acts{ display:flex; gap:8px; margin-top:8px; }
 
 /* footer */
-.foot{ position:fixed; left:0; right:0; bottom:0; z-index:30; background:#fff; border-top:1px solid var(--line); padding:12px 16px calc(12px + env(safe-area-inset-bottom)); }
-.foot-in{ max-width:880px; margin:0 auto; display:flex; align-items:center; gap:14px; }
-.foot .tot{ margin-right:auto; line-height:1.25; }
-.foot .tot b{ font-family:'Archivo',sans-serif; font-size:1.35rem; font-weight:900; }
-.foot .tot span{ display:block; font-size:.8rem; color:var(--sub); }
-.saved{ font-size:.78rem; color:var(--sub); }
+.foot{ position:fixed; left:0; right:0; bottom:0; z-index:30; background:#fff; border-top:1px solid var(--line); padding:8px 16px calc(8px + env(safe-area-inset-bottom)); }
+.foot-in{ max-width:1280px; margin:0 auto; display:flex; align-items:center; gap:14px; }
+.foot .tot{ margin-right:auto; line-height:1.2; }
+.foot .tot b{ font-family:'Archivo',sans-serif; font-size:1.15rem; font-weight:900; }
+.foot .tot span{ display:block; font-size:.76rem; color:var(--sub); }
+.foot .btn{ min-height:40px; }
+.saved{ font-size:.76rem; color:var(--sub); }
 
 /* sheets */
 .card{ border:1px solid var(--line-soft); border-radius:var(--r); padding:14px; margin-bottom:10px; }
@@ -177,17 +222,18 @@ main{ max-width:880px; margin:0 auto; padding:18px 16px 140px; }
       <option value="memphis">Memphis</option>
       <option value="nashville">Nashville</option>
     </select>
-    <select id="runSel" aria-label="Week"></select>
   </header>
   <nav class="tabs" role="tablist">
-    <button class="tab" role="tab" data-tab="count" aria-selected="true">Order</button>
+    <button class="tab" role="tab" data-tab="sheet" aria-selected="true">Order sheet</button>
+    <button class="tab" role="tab" data-tab="orders">Orders</button>
     <button class="tab" role="tab" data-tab="reps">Reps</button>
     <button class="tab" role="tab" data-tab="wines">Wines</button>
     <button class="tab" role="tab" data-tab="settings">Settings</button>
   </nav>
 
   <main>
-    <section id="tab-count"></section>
+    <section id="tab-sheet"></section>
+    <section id="tab-orders" class="hide"></section>
     <section id="tab-reps" class="hide"></section>
     <section id="tab-wines" class="hide"></section>
     <section id="tab-settings" class="hide"></section>
@@ -195,9 +241,9 @@ main{ max-width:880px; margin:0 auto; padding:18px 16px 140px; }
 
   <footer class="foot" id="foot">
     <div class="foot-in">
-      <div class="tot"><b id="totBtl">0 bottles</b><span id="totSub"></span></div>
+      <div class="tot"><b id="totBtl">0 cases</b><span id="totSub"></span></div>
       <span class="saved" id="saved"></span>
-      <button class="btn btn-dark" id="review">Review &amp; text reps</button>
+      <button class="btn btn-dark" id="review">Review order</button>
     </div>
   </footer>
 </div>
@@ -217,20 +263,20 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const KINDS = [['house','House'],['bubbles','Bubbles'],['rose','Rosé'],['white','White'],['red','Red'],['other','Other']];
 const kindName = k => (KINDS.find(x => x[0] === k) || KINDS[5])[1];
-const fmtD = iso => { const d = new Date(iso + 'T12:00:00'); return d.toLocaleDateString('en-US', { weekday:'short', month:'numeric', day:'numeric' }); };
-const n1 = v => (Math.round(Number(v || 0) * 10) / 10).toString();
-const phoneFmt = p => { const d = String(p||'').replace(/\D/g,'').slice(-10); return d.length === 10 ? `(${d.slice(0,3)}) ${d.slice(3,6)}-${d.slice(6)}` : p; };
-
 let S = null;               // state from the function
 let LOC = new URLSearchParams(location.search).get('loc') || localStorage.getItem('greys_wine_loc') || 'memphis';
-let TAB = 'count';
+let TAB = 'sheet';
 let wineFilter = 'on';
-const dirty = new Map();    // wine_id -> {on_hand, order_qty}
 const flAll = {};           // flight colour -> show every wine, not just that colour
-const FL = [['white','White flights',['white','house','bubbles','other']],['rose','Rosé flights',['rose','house','bubbles','other']],['red','Red flights',['red','house','other']]];
-let saveTimer = null;
+const FL = [['white','White',['white','house','bubbles','other']],['rose','Rosé',['rose','house','bubbles','other']],['red','Red',['red','house','other']]];
+const BOTTLE_OZ = 25.4;
+const TZ = 'America/Chicago';
+const LS = k => 'greys_wine_' + k + '_' + LOC;
+const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(LS(k))); return v == null ? d : v; } catch(_){ return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(LS(k), JSON.stringify(v)); } catch(_){} };
+let syncing = false;
 
-function toast(t){ const el = document.createElement('div'); el.className = 'toast'; el.textContent = t; document.body.appendChild(el); setTimeout(() => el.remove(), 2600); }
+function toast(t){ const el = document.createElement('div'); el.className = 'toast'; el.textContent = t; document.body.appendChild(el); setTimeout(() => el.remove(), 2800); }
 
 async function call(action, extra){
   const { data } = await sb.auth.getSession();
@@ -260,274 +306,372 @@ async function start(){
   $('#lock').classList.add('hide'); $('#app').classList.remove('hide');
   $('#locSel').value = LOC;
   await load();
+  pullMissing();
 }
 
-async function load(runId){
-  try { S = await call('state', runId ? { run_id: runId } : {}); }
-  catch(e){ $('#tab-count').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
-  dirty.clear();
-  renderRuns(); render();
+/* ── dates ───────────────────────────────────────────────── */
+const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const dow = iso => new Date(iso + 'T12:00:00Z').getUTCDay();
+const sundayOf = iso => addDays(iso, -dow(iso));
+const daysIn = (a, b) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 86400000) + 1;
+const chiDay = t => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date(t));
+const md = iso => { const [, m, d] = iso.split('-'); return `${+m}/${+d}`; };
+const fmtD = iso => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { weekday:'short', month:'numeric', day:'numeric' });
+const n1 = v => { const r = Math.round(Number(v || 0) * 10) / 10; return (Object.is(r, -0) ? 0 : r).toString(); };
+const phoneFmt = p => { const d = String(p||'').replace(/\D/g,'').slice(-10); return d.length === 10 ? `(${d.slice(0,3)}) ${d.slice(3,6)}-${d.slice(6)}` : p; };
+
+// the sheet's settings, kept per location on this device
+const TODAY = () => (S && S.today) || chiDay(Date.now());
+function lastFullWeek(){ const e = addDays(sundayOf(TODAY()), -1); return { start: addDays(e, -6), end: e }; }
+function getRange(){ const r = lsGet('range', null); return r && r.start && r.end && r.start <= r.end ? r : lastFullWeek(); }
+const nWeeks = () => Number(lsGet('weeks', 6)) || 6;
+const showMode = () => lsGet('show', 'used');  // used = bottles used | sold = glasses + bottles rung up
+function weekStarts(){ const out = []; let s = sundayOf(TODAY()); for (let i = 0; i < nWeeks(); i++){ out.unshift(s); s = addDays(s, -7); } return out; }
+function neededFrom(){ const r = getRange(); const w = weekStarts()[0]; return r.start < w ? r.start : w; }
+
+async function load(){
+  try { S = await call('state', { from: neededFrom() }); }
+  catch(e){ $('#tab-sheet').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  index(); render();
 }
 
-/* ── helpers on state ─────────────────────────────────────── */
+// pull any days Square hasn't given us yet (and today), then redraw
+async function pullMissing(force){
+  if (syncing || !S) return;
+  syncing = true; syncNote();
+  try {
+    const r = await call('sync', force ? { start: force.start, end: force.end } : { start: neededFrom(), end: S.today, missing: true });
+    if (r.days) { S = await call('state', { from: neededFrom() }); index(); render(); }
+    if (force) toast(`Pulled ${r.orders} Square orders over ${r.days} day${r.days===1?'':'s'}.`);
+  } catch(e){ toast('Square: ' + e.message); }
+  syncing = false; syncNote();
+}
+function syncNote(){
+  const el = $('#syncNote'); if (!el || !S) return;
+  if (syncing){ el.className = 'synced busy'; el.textContent = 'Pulling Square sales…'; return; }
+  const last = S.days.length ? S.days.reduce((a, d) => d.synced_at > a ? d.synced_at : a, '') : '';
+  el.className = 'synced';
+  el.textContent = last ? `Sales pulled ${new Date(last).toLocaleString('en-US',{weekday:'short',month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'})}` : 'No sales pulled yet';
+}
+
+/* ── the math ────────────────────────────────────────────── */
+let IX = null;
+function index(){
+  const sales = new Map();               // wine_id -> Map(day -> {g, b})
+  for (const r of S.daily){ if (!sales.has(r.wine_id)) sales.set(r.wine_id, new Map()); sales.get(r.wine_id).set(r.day, { g: Number(r.glasses)||0, b: Number(r.bottles)||0 }); }
+  const days = new Map(S.days.map(d => [d.day, d]));
+  const count = new Map(S.counts.map(c => [c.wine_id, c]));
+  const weeks = S.weeks.slice().sort((a, b) => a.week_start < b.week_start ? -1 : 1);
+  const runAt = new Map(S.orders.map(o => [o.id, o.approved_at]));
+  IX = { sales, days, count, weeks, runAt, perFlight: Number(S.settings?.flight_oz || 6) / BOTTLE_OZ };
+}
 const wineById = id => S.items.find(w => w.id === id);
 const repById = id => S.reps.find(r => r.id === id);
-// what's on hand now: a count if one was typed, else the running estimate
-function curOnHand(l){
-  const d = dirty.get(l.wine_id) || {};
-  const oh = 'on_hand' in d ? d.on_hand : l.on_hand;
-  if (oh !== null && oh !== undefined && oh !== '') return Number(oh);
-  return l.est_on_hand == null ? null : Number(l.est_on_hand);
-}
-// orders go out in whole cases (each wine's case size); a typed order is in cases too
+const ppb = w => Math.max(1, Number(w.pours_per_bottle) || 5);
 const caseSize = w => Math.max(1, Number(w && w.case_size) || 12);
-function lineQty(l){
-  if (sent() && l.final_cases != null) return Number(l.final_cases);
-  const d = dirty.get(l.wine_id) || {};
-  const ov = 'order_qty' in d ? d.order_qty : l.order_qty;
-  if (ov !== null && ov !== undefined && ov !== '') return Math.max(0, Math.round(Number(ov)));
-  const need = Number(l.target) - (curOnHand(l) || 0);
-  return need > 1e-9 ? Math.ceil(need / caseSize(wineById(l.wine_id)) - 1e-9) : 0;
+// which wines poured each colour of flight on a day: the latest pick on or before it
+function picksOn(day){
+  let p = null;
+  for (const wk of IX.weeks){ if (wk.week_start <= day) p = wk; else break; }
+  return (p || IX.weeks[0] || { flight_wines: {} }).flight_wines || {};
 }
-const lineBtl = l => lineQty(l) * caseSize(wineById(l.wine_id));
-const csTxt = n => `${n} case${n===1?'':'s'}`;
-const needsCount = l => curOnHand(l) == null;
-const sent = () => S.run && S.run.status === 'sent';
-
-/* ── header week picker ──────────────────────────────────── */
-function renderRuns(){
-  const sel = $('#runSel');
-  const runs = S.runs || [];
-  sel.innerHTML = runs.length
-    ? runs.map(r => `<option value="${r.id}" ${S.run && r.id === S.run.id ? 'selected' : ''}>Week of ${fmtD(r.period_start)}${r.status === 'sent' ? ' (ordered)' : ''}</option>`).join('')
-    : '<option>No weeks yet</option>';
-  sel.disabled = !runs.length;
+function flightShare(w, day, flights){
+  if (!flights) return 0;
+  const fw = picksOn(day); let f = 0;
+  for (const [c] of FL){ const ids = (fw[c] || []).map(Number); if (ids.includes(w.id)) f += (Number(flights[c]) || 0) * IX.perFlight / ids.length; }
+  return f;
 }
-
-function render(){
-  ['count','reps','wines','settings'].forEach(t => $('#tab-' + t).classList.toggle('hide', t !== TAB));
-  document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === TAB ? 'true' : 'false'));
-  $('#foot').classList.toggle('hide', TAB !== 'count' || !S.run);
-  ({ count: renderCount, reps: renderReps, wines: renderWines, settings: renderSettings })[TAB]();
-}
-
-/* ── COUNT ───────────────────────────────────────────────── */
-function renderCount(){
-  const el = $('#tab-count');
-  if (!S.run){
-    el.innerHTML = `<div class="empty"><h2>No order sheet yet</h2><p>Each Tuesday morning this fills in from last week's Square sales. You can build this week's sheet now.</p><button class="btn btn-gold" id="build">Build sheet from last week's sales</button></div>`;
-    $('#build').onclick = build; return;
+// totals for a wine over [a, b]: glasses, bottles, flight bottles, bottles used
+function usage(w, a, b){
+  const t = { g: 0, b: 0, f: 0, used: 0 };
+  const m = IX.sales.get(w.id);
+  for (let d = a; d <= b; d = addDays(d, 1)){
+    const s = m && m.get(d);
+    if (s){ t.g += s.g; t.b += s.b; }
+    const dd = IX.days.get(d);
+    if (dd) t.f += flightShare(w, d, dd.flights);
   }
-  const r = S.run;
-  const lines = S.lines.slice().filter(l => wineById(l.wine_id));
-  const groups = KINDS.map(([k, label]) => ({ k, label, lines: lines.filter(l => (wineById(l.wine_id).kind || 'other') === k)
-    .sort((a,b) => b.sold_equiv - a.sold_equiv || wineById(a.wine_id).name.localeCompare(wineById(b.wine_id).name)) })).filter(g => g.lines.length);
+  t.used = Math.max(0, t.b + t.g / ppb(w) + t.f);
+  return t;
+}
+// on hand now = last count + bottles ordered since - bottles used since (null = never counted)
+function onHand(w){
+  const c = IX.count.get(w.id);
+  if (!c) return null;
+  const cd = chiDay(c.counted_at);
+  const after = Number(c.after_bottles||0) + Number(c.after_glasses||0) / ppb(w) + flightShare(w, cd, c.after_flights);
+  const used = (cd < S.today ? usage(w, addDays(cd, 1), S.today).used : 0) + after;
+  const got = S.order_lines.filter(l => l.wine_id === w.id && (IX.runAt.get(l.run_id) || '') > c.counted_at).reduce((s, l) => s + (Number(l.final_qty) || 0), 0);
+  return { v: Number(c.qty) + got - used, count: Number(c.qty), at: c.counted_at, day: cd, used, got };
+}
+function lineFor(w){
+  const r = getRange();
+  const u = usage(w, r.start, r.end);
+  const perWk = u.used * 7 / daysIn(r.start, r.end);
+  const target = Math.max(Number(w.min_par) || 0, Math.ceil(perWk * Number(S.settings?.buffer || 1.25) - 1e-9));
+  const oh = onHand(w);
+  const have = oh ? Math.max(0, oh.v) : 0;
+  const need = target - have;
+  const auto = need > 1e-9 ? Math.ceil(need / caseSize(w) - 1e-9) : 0;
+  const ov = lsGet('ovr', {})[w.id];
+  const cases = ov != null && ov !== '' ? Math.max(0, Math.round(Number(ov))) : auto;
+  return { w, u, perWk, target, oh, auto, ov: ov != null && ov !== '' ? ov : null, cases, btl: cases * caseSize(w) };
+}
 
+/* ── render ──────────────────────────────────────────────── */
+function render(){
+  ['sheet','orders','reps','wines','settings'].forEach(t => $('#tab-' + t).classList.toggle('hide', t !== TAB));
+  document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === TAB ? 'true' : 'false'));
+  $('#foot').classList.toggle('hide', TAB !== 'sheet');
+  ({ sheet: renderSheet, orders: renderOrders, reps: renderReps, wines: renderWines, settings: renderSettings })[TAB]();
+}
+
+function renderSheet(){
+  const el = $('#tab-sheet');
+  const r = getRange(), wks = weekStarts(), mode = showMode();
+  const lines = S.items.filter(w => w.active).map(lineFor);
+  const groups = KINDS.map(([k, label]) => ({ k, label, lines: lines.filter(l => (l.w.kind || 'other') === k)
+    .sort((a, b) => b.perWk - a.perWk || a.w.name.localeCompare(b.w.name)) })).filter(g => g.lines.length);
+  const lw = lastFullWeek();
+  const preset = (lbl, start, end) => `<button class="chip" data-rs="${start}" data-re="${end}" aria-pressed="${r.start===start && r.end===end}">${lbl}</button>`;
+  const rangeLbl = `${md(r.start)}–${md(r.end)}`;
+  const cols = 3 + wks.length + 7;
+
+  const cell = (w, a, b, cur) => {
+    const u = usage(w, a, b);
+    const v = mode === 'sold' ? (u.g || u.b ? `${n1(u.g)}<small style="display:inline;color:var(--sub)">g</small> ${n1(u.b)}<small style="display:inline;color:var(--sub)">b</small>` : '') : (u.used ? n1(u.used) : '');
+    const tip = `${n1(u.g)} glasses, ${n1(u.b)} bottles${u.f ? `, ${n1(u.f)} btl in flights` : ''} = ${n1(u.used)} btl used`;
+    return `<td class="wk ${cur?'cur':''} ${v?'':'zero'}" title="${esc(tip)}">${v || '·'}</td>`;
+  };
+  const flightCell = (a, b) => {
+    const t = { white:0, rose:0, red:0 };
+    for (let d = a; d <= b; d = addDays(d, 1)){ const dd = IX.days.get(d); if (dd) for (const [c] of FL) t[c] += Number(dd.flights?.[c]) || 0; }
+    const tot = t.white + t.rose + t.red;
+    return `<td class="wk" title="${t.white} white, ${t.rose} rosé, ${t.red} red">${tot ? `${t.white}/${t.rose}/${t.red}` : '·'}</td>`;
+  };
+  const row = l => {
+    const w = l.w, rep = repById(w.rep_id), oh = l.oh, cs = caseSize(w);
+    const ohCell = !oh ? `<td class="oh none inv" title="Never counted. Type a count to start this wine.">count</td>`
+      : `<td class="oh inv ${oh.v < l.target / 2 ? 'low' : ''}" title="${esc(`Counted ${n1(oh.count)} on ${md(oh.day)}${oh.got ? ` + ${oh.got} ordered` : ''} − ${n1(oh.used)} used since`)}"><b>${n1(Math.max(0, oh.v))}</b></td>`;
+    return `<tr style="--k:var(--k-${w.kind||'other'})" data-row="${w.id}">
+      <td class="nm" title="${esc(w.name)}">${esc(w.name)}</td>
+      <td class="rep ${rep ? '' : 'none'}" title="${esc(rep ? rep.name + (rep.company ? ', ' + rep.company : '') : 'No rep set (Wines tab)')}">${rep ? esc(rep.company || rep.name) : 'no rep'}</td>
+      ${wks.map(s => cell(w, s, addDays(s, 6) > S.today ? S.today : addDays(s, 6), s === sundayOf(S.today))).join('')}
+      <td class="rng" title="${esc(`${n1(l.u.used)} btl used ${rangeLbl}`)}">${l.perWk ? n1(l.perWk) : '·'}</td>
+      <td class="cnt inv"><input type="number" inputmode="decimal" min="0" step="0.5" data-cnt="${w.id}" value="${oh ? esc(n1(oh.count)) : ''}" placeholder="–" aria-label="Count for ${esc(w.name)}"><small>${oh ? md(oh.day) : ''}</small></td>
+      ${ohCell}
+      <td class="ord">${l.target}</td>
+      <td class="oc ord"><input type="number" inputmode="numeric" min="0" data-ov="${w.id}" class="${l.ov != null ? 'set' : ''} ${l.auto ? '' : 'zero'}" value="${l.ov != null ? esc(l.ov) : ''}" placeholder="${l.auto}" aria-label="Cases of ${esc(w.name)}" title="${cs} per case. Type to change; clear to go back to ${l.auto}."></td>
+      <td class="btl ord">${l.btl || ''}</td>
+    </tr>`;
+  };
+
+  const uncounted = lines.filter(l => !l.oh).length;
   el.innerHTML = `
-    <div class="week">
-      <div>
-        <h2>Week of ${fmtD(r.period_start)}<span class="status ${r.status}">${r.status === 'sent' ? 'Ordered' : 'Draft'}</span></h2>
-        <div class="meta">Sales ${fmtD(r.period_start)} to ${fmtD(r.period_end)}. Updated ${new Date(r.refreshed_at).toLocaleString('en-US',{month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'})}.</div>
-      </div>
-      ${sent() ? '' : '<button class="btn btn-sm" id="rebuild">Refresh sales</button>'}
+    <div class="tools">
+      <label>Order from sales <input type="date" id="rs" value="${r.start}" max="${S.today}"> to <input type="date" id="re" value="${r.end}" max="${S.today}"></label>
+      ${preset('Last week', lw.start, lw.end)}${preset('2 wks', addDays(lw.start, -7), lw.end)}${preset('4 wks', addDays(lw.start, -21), lw.end)}${preset('8 wks', addDays(lw.start, -49), lw.end)}
+      <span class="sep"></span>
+      <label>Weeks <select id="nw">${[4,6,8,12].map(n => `<option ${n===nWeeks()?'selected':''}>${n}</option>`).join('')}</select></label>
+      <label>Show <select id="sm"><option value="used" ${mode==='used'?'selected':''}>Bottles used</option><option value="sold" ${mode==='sold'?'selected':''}>Glasses + bottles</option></select></label>
+      <span class="sep"></span>
+      <button class="btn btn-sm" id="pull">Pull sales</button><span id="syncNote" class="synced"></span>
     </div>
-    ${sent() ? sentSummary() : howHtml(lines)}
     ${flightsHtml()}
-    ${groups.map(g => `
-      <div class="group">
-        <h3>${g.label}<small>${csTxt(g.lines.reduce((s,l)=>s+lineQty(l),0))} to order</small></h3>
-        ${g.lines.map(rowHtml).join('')}
-      </div>`).join('') || '<div class="empty">No wines on the sheet. Turn some on under Wines.</div>'}`;
+    <div class="sheetwrap"><table class="ws">
+      <thead><tr>
+        <th class="nm">Wine</th><th class="rep" style="text-align:left">Rep</th>
+        ${wks.map(s => `<th class="wk ${s === sundayOf(S.today) ? 'cur' : ''}">${md(s)}<small>${s === sundayOf(S.today) ? 'so far' : 'week'}</small></th>`).join('')}
+        <th class="rng">Avg/wk<small>${rangeLbl}</small></th>
+        <th class="inv">Count<small>type to save</small></th>
+        <th class="inv">On hand<small>now</small></th>
+        <th class="ord">Target</th>
+        <th class="ord">Order<small>cases</small></th>
+        <th class="ord">Btl</th>
+      </tr></thead>
+      <tbody>
+        <tr class="flt"><td class="nm">Flights sold <small>white/rosé/red</small></td><td class="rep"></td>
+          ${wks.map(s => flightCell(s, addDays(s, 6))).join('')}<td class="rng"></td><td colspan="5" style="text-align:left">${flightNote()}</td></tr>
+        ${groups.map(g => `<tr class="grp"><td colspan="${cols}">${g.label}<span id="g-${g.k}">${g.lines.reduce((s, l) => s + l.cases, 0)} cs</span></td></tr>${g.lines.map(row).join('')}`).join('')
+          || `<tr><td colspan="${cols}" class="empty" style="text-align:center">No wines on the sheet. Turn some on under Wines.</td></tr>`}
+        <tr class="tot"><td class="nm">Total</td><td class="rep"></td>${wks.map(s => `<td class="wk">${n1(lines.reduce((t, l) => t + usage(l.w, s, addDays(s, 6) > S.today ? S.today : addDays(s, 6)).used, 0))}</td>`).join('')}
+          <td class="rng">${n1(lines.reduce((t, l) => t + l.perWk, 0))}</td><td class="inv"></td><td class="inv">${n1(lines.reduce((t, l) => t + (l.oh ? Math.max(0, l.oh.v) : 0), 0))}</td>
+          <td class="ord">${lines.reduce((t, l) => t + l.target, 0)}</td><td class="ord" id="totCs">${lines.reduce((t, l) => t + l.cases, 0)}</td><td class="ord" id="totB">${lines.reduce((t, l) => t + l.btl, 0)}</td></tr>
+      </tbody>
+    </table></div>
+    <div class="legend">Weeks run Sunday to Saturday; numbers are <b>bottles used</b> (bottles + glasses ÷ pours per bottle + this wine's share of the flights). Sales pull automatically every Sunday and whenever this page opens. <b>Avg/wk</b> is the chosen date range turned into a weekly rate, <b>Target</b> is that plus a ${Math.round((Number(S.settings?.buffer||1.25)-1)*100)}% cushion (or the min par), and <b>Order</b> is the cases it takes to get from on hand back to target. <b>Count</b> is the last shelf count (date beside it); type a new one any time and it saves. <b>On hand</b> = last count + cases ordered since − bottles used since.${uncounted ? ` <b style="color:var(--wax)">${uncounted} wine${uncounted===1?' has':'s have'} never been counted</b>, so they order the full target until you count them.` : ''}</div>`;
 
-  const rb = $('#rebuild'); if (rb) rb.onclick = build;
+  syncNote();
+  $('#pull').onclick = () => pullMissing({ start: r.start < wks[0] ? r.start : wks[0], end: S.today });
+  const setRange = async (start, end) => {
+    if (!start || !end) return;
+    if (start > end) [start, end] = [end, start];
+    lsSet('range', { start, end });
+    if (start < S.since){ S = await call('state', { from: neededFrom() }); index(); }
+    renderSheet(); pullMissing();
+  };
+  $('#rs').onchange = () => setRange($('#rs').value, $('#re').value);
+  $('#re').onchange = () => setRange($('#rs').value, $('#re').value);
+  el.querySelectorAll('[data-rs]').forEach(b => b.onclick = () => setRange(b.dataset.rs, b.dataset.re));
+  $('#nw').onchange = async e => { lsSet('weeks', Number(e.target.value)); if (neededFrom() < S.since){ S = await call('state', { from: neededFrom() }); index(); } renderSheet(); pullMissing(); };
+  $('#sm').onchange = e => { lsSet('show', e.target.value); renderSheet(); };
   wireFlights(el);
-  el.querySelectorAll('[data-oh]').forEach(inp => inp.addEventListener('input', () => edit(+inp.dataset.oh, 'on_hand', inp.value)));
-  el.querySelectorAll('[data-ov]').forEach(inp => inp.addEventListener('input', () => edit(+inp.dataset.ov, 'order_qty', inp.value)));
-  el.querySelectorAll('[data-step]').forEach(b => b.onclick = () => {
-    const id = +b.dataset.step, inp = el.querySelector(`[data-oh="${id}"]`);
-    const l = S.lines.find(x => x.wine_id === id);
-    const base = inp.value !== '' ? Number(inp.value) : Math.round(Number(l && l.est_on_hand) || 0);
-    const v = Math.max(0, base + Number(b.dataset.d));
-    inp.value = v; edit(id, 'on_hand', String(v));
+  el.querySelectorAll('[data-cnt]').forEach(inp => {
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); });
+    inp.addEventListener('change', () => saveCount(+inp.dataset.cnt, inp));
   });
+  el.querySelectorAll('[data-ov]').forEach(inp => inp.addEventListener('input', () => {
+    const o = lsGet('ovr', {}); const id = +inp.dataset.ov;
+    if (inp.value === '') delete o[id]; else o[id] = Number(inp.value);
+    lsSet('ovr', o); inp.classList.toggle('set', inp.value !== '');
+    totals();
+  }));
   totals();
 }
 
-function rowHtml(l){
-  const w = wineById(l.wine_id), rep = repById(w.rep_id);
-  const d = dirty.get(l.wine_id) || {};
-  const oh = 'on_hand' in d ? d.on_hand : (l.on_hand ?? '');
-  const ov = 'order_qty' in d ? d.order_qty : (l.order_qty ?? '');
-  const q = lineQty(l), cs = caseSize(w);
-  const sold = [l.glasses_sold ? `${n1(l.glasses_sold)} gl` : '', l.bottles_sold ? `${n1(l.bottles_sold)} btl` : '', Number(l.flight_equiv) ? `${n1(l.flight_equiv)} btl in flights` : ''].filter(Boolean).join(' + ') || 'no sales';
-  const start = l.start_qty == null ? '' : `Started the week with ${n1(l.start_qty)}. `;
-  const ro = sent() ? 'disabled' : '';
-  return `
-  <div class="row ${needsCount(l) && !sent() ? 'needs' : ''}" style="--k:var(--k-${w.kind||'other'})" id="r${w.id}">
-    <div>
-      <div class="wname">${esc(w.name)}</div>
-      <div class="wsub">${start}Used ${sold}, about <b>${n1(l.sold_equiv)} btl</b>. ${rep ? esc(rep.name) + (rep.company ? ', ' + esc(rep.company) : '') : '<span class="norep">No rep set</span>'}</div>
-    </div>
-    <div class="nums">
-      <div class="num"><label>Target</label><div class="tgt">${l.target}</div></div>
-      <div class="num"><label>On hand</label>${estHtml(l)}</div>
-      <div class="num"><label for="oh${w.id}">Count</label>
-        <div class="step">
-          <button type="button" data-step="${w.id}" data-d="-1" aria-label="One fewer" ${ro}>−</button>
-          <input class="cnt" id="oh${w.id}" type="number" inputmode="decimal" min="0" step="0.5" data-oh="${w.id}" value="${esc(oh)}" placeholder="${l.est_on_hand == null ? '–' : 'opt.'}" ${ro}>
-          <button type="button" data-step="${w.id}" data-d="1" aria-label="One more" ${ro}>+</button>
-        </div>
-      </div>
-      <div class="num"><label for="ov${w.id}">Cases</label>
-        <input class="order ${q ? '' : 'zero'} ${ov !== '' && ov !== null ? 'over' : ''}" id="ov${w.id}" type="number" inputmode="numeric" min="0" data-ov="${w.id}" value="${ov !== '' && ov !== null ? esc(ov) : ''}" placeholder="${q}" ${ro}>
-        <small class="csz" id="cz${w.id}">${q ? `${q * cs} btl` : `${cs}/case`}</small>
-      </div>
-    </div>
-  </div>`;
-}
-// the On hand column: the count if typed, else the running estimate, else "count once"
-function estHtml(l){
-  const d = dirty.get(l.wine_id) || {};
-  const typed = ('on_hand' in d ? d.on_hand : l.on_hand);
-  const has = typed !== null && typed !== undefined && typed !== '';
-  const v = curOnHand(l);
-  if (v == null) return `<div class="est none" data-est="${l.wine_id}"><b>Count<br>once</b></div>`;
-  return `<div class="est" data-est="${l.wine_id}"><b>${n1(v)}</b><small>${has ? 'counted' : 'estimate'}</small></div>`;
-}
-function howHtml(lines){
-  const first = lines.filter(needsCount).length;
-  const cush = Math.round((Number(S.settings?.buffer||1.25)-1)*100);
-  return `<div class="how"><b>On hand</b> is carried over from last week: what you had, plus what you ordered, minus what Square says was used (glasses, bottles and flights). <b>Target</b> is last week's use plus a ${cush}% cushion. <b>Cases</b> is what it takes to get back to target, rounded up to whole cases (set each wine's case size under Wines). Type over any order to change it. No counting needed. Only type a <b>Count</b> if the shelf doesn't match.` +
-    (first ? `<br><br><b>${first} wine${first===1?'':'s'} need${first===1?'s':''} one count to get started</b> (marked "Count once"). After that they carry forward on their own.` : '') + `</div>`;
+async function saveCount(id, inp){
+  const v = inp.value.trim();
+  if (v === '') { const oh = onHand(wineById(id)); inp.value = oh ? n1(oh.count) : ''; return; }
+  inp.classList.remove('ok','err');
+  try {
+    const r = await call('save-count', { wine_id: id, qty: Number(v) });
+    S.counts = S.counts.filter(c => c.wine_id !== id).concat(r.count);
+    index();
+    // the order for this wine was worked out from the old count: drop any typed override
+    const o = lsGet('ovr', {}); delete o[id]; lsSet('ovr', o);
+    renderSheet();
+    const again = document.querySelector(`[data-cnt="${id}"]`);
+    if (again){ again.classList.add('ok'); setTimeout(() => again.classList.remove('ok'), 1500); }
+    $('#saved').textContent = 'Count saved';
+  } catch(e){ inp.classList.add('err'); toast('Count not saved: ' + e.message); }
 }
 
-/* ── FLIGHTS: Square says how many white / rosé / red flights sold; you say which wines were poured ── */
+function totals(){
+  if (!S || TAB !== 'sheet') return;
+  const lines = S.items.filter(w => w.active).map(lineFor);
+  const q = lines.reduce((s, l) => s + l.cases, 0), btl = lines.reduce((s, l) => s + l.btl, 0);
+  const cost = lines.reduce((s, l) => s + (l.w.unit_cost ? l.btl * Number(l.w.unit_cost) : 0), 0);
+  $('#totBtl').textContent = `${q} case${q===1?'':'s'}`;
+  $('#totSub').textContent = `${btl} btl` + (cost ? `, about $${cost.toFixed(0)}` : '') + `, from sales ${md(getRange().start)}–${md(getRange().end)}`;
+  const tc = $('#totCs'); if (tc) tc.textContent = q;
+  const tb = $('#totB'); if (tb) tb.textContent = btl;
+  KINDS.forEach(([k]) => { const g = document.getElementById('g-' + k); if (g) g.textContent = lines.filter(l => (l.w.kind||'other') === k).reduce((s, l) => s + l.cases, 0) + ' cs'; });
+  lines.forEach(l => { const tr = document.querySelector(`[data-row="${l.w.id}"]`); if (tr) tr.querySelector('.btl').textContent = l.btl || ''; });
+  $('#review').disabled = !q;
+}
+
+/* ── FLIGHTS: Square says how many white / rosé / red sold; you say which wines were poured ── */
+function flWeek(){ const w = lsGet('flweek', null); const r = getRange(); return w && w <= S.today ? w : sundayOf(r.end); }
+function flightNote(){
+  const r = getRange(); let miss = [];
+  for (const [c, label] of FL){
+    let sold = 0, picked = true;
+    for (let d = r.start; d <= r.end; d = addDays(d, 1)){ const dd = IX.days.get(d); const n = Number(dd?.flights?.[c]) || 0; if (n){ sold += n; if (!(picksOn(d)[c] || []).length) picked = false; } }
+    if (sold && !picked) miss.push(label.toLowerCase());
+  }
+  return miss.length ? `<span style="color:var(--wax)">Pick the ${miss.join(', ')} flight wines above, or those pours don't come off any wine.</span>` : '';
+}
 function flightsHtml(){
-  const fs = S.run.flights_sold || {}, fw = S.run.flight_wines || {};
-  const total = FL.reduce((t, [c]) => t + (Number(fs[c]) || 0), 0);
-  const oz = Number(S.settings?.flight_oz || 6);
+  const ws = flWeek(), fw = picksOn(ws);
   const onSheet = S.items.filter(w => w.active);
+  const wkOpts = weekStarts().concat(sundayOf(getRange().end)).filter((v, i, a) => a.indexOf(v) === i).sort().reverse();
   const rows = FL.map(([c, label, kinds]) => {
-    const n = Number(fs[c]) || 0, picked = (fw[c] || []).map(Number);
-    const btl = n * oz / 25.4;
+    const picked = (fw[c] || []).map(Number);
     const pool = onSheet.filter(w => flAll[c] || kinds.includes(w.kind || 'other') || picked.includes(w.id));
-    const warn = n && !picked.length ? ` <span class="norep">Pick the wines so ${n1(btl)} btl come off inventory.</span>` : '';
-    return `<div class="fl-row">
-      <div class="lbl">${label}: ${n} sold <span>(about ${n1(btl)} btl)</span>${warn}</div>
-      <div class="fl-chips">${pool.map(w => `<button class="chip" data-fl="${c}" data-w="${w.id}" aria-pressed="${picked.includes(w.id)}" ${sent() ? 'disabled' : ''}>${esc(w.name)}</button>`).join('') || '<span class="muted" style="font-size:.82rem">No wines of this style on the sheet.</span>'}
-        ${sent() ? '' : `<button class="fl-more" data-flall="${c}">${flAll[c] ? 'Fewer' : 'All wines'}</button>`}</div>
-    </div>`;
+    return `<div class="fl-row"><div class="lbl">${label}<span>${picked.length ? picked.length + ' picked' : 'none picked'}</span></div>
+      <div class="fl-chips">${pool.map(w => `<button class="chip" data-fl="${c}" data-w="${w.id}" aria-pressed="${picked.includes(w.id)}">${esc(w.name)}</button>`).join('') || '<span class="muted">No wines of this style on the sheet.</span>'}
+      <button class="fl-more" data-flall="${c}">${flAll[c] ? 'fewer' : 'all wines'}</button></div></div>`;
   }).join('');
-  return `<div class="flights"><h3>Wine flights<small>${total} sold, ${oz} oz each. Split evenly across the wines you pick.</small></h3>${rows}</div>`;
+  const open = lsGet('flopen', false);
+  const nm = id => { const w = wineById(id); return w ? esc(w.name.replace(/"[^"]*"\s*/g, '').split(/\s+/).slice(0, 3).join(' ')) : '?'; };
+  const sum = FL.map(([c, label]) => `${label}: ${(fw[c] || []).length ? (fw[c] || []).map(Number).map(nm).join(', ') : '<i>none</i>'}`).join(' · ');
+  return `<div class="fl"><div class="fl-head"><b>Flight wines</b>
+    <label>from week of <select id="flw">${wkOpts.map(s => `<option value="${s}" ${s===ws?'selected':''}>${md(s)}</option>`).join('')}</select></label>
+    ${open ? `<span class="muted">${S.settings?.flight_oz || 6} oz a flight, split evenly over the wines picked. Stays the same in later weeks until you change it.</span>` : `<span class="fl-sum">${sum}</span>`}
+    <button class="fl-more" id="flTog" style="margin-left:auto">${open ? 'done' : 'change'}</button></div>
+    ${open ? rows : ''}</div>`;
 }
 function wireFlights(el){
-  el.querySelectorAll('[data-flall]').forEach(b => b.onclick = () => { flAll[b.dataset.flall] = !flAll[b.dataset.flall]; renderCount(); });
+  $('#flTog').onclick = () => { lsSet('flopen', !lsGet('flopen', false)); renderSheet(); };
+  $('#flw').onchange = e => { lsSet('flweek', e.target.value); renderSheet(); };
+  el.querySelectorAll('[data-flall]').forEach(b => b.onclick = () => { flAll[b.dataset.flall] = !flAll[b.dataset.flall]; renderSheet(); });
   el.querySelectorAll('[data-fl]').forEach(b => b.onclick = async () => {
-    const c = b.dataset.fl, id = +b.dataset.w;
-    const fw = JSON.parse(JSON.stringify(S.run.flight_wines || {}));
+    const c = b.dataset.fl, id = +b.dataset.w, ws = flWeek();
+    const fw = JSON.parse(JSON.stringify(picksOn(ws)));
     const cur = (fw[c] || []).map(Number);
     fw[c] = cur.includes(id) ? cur.filter(x => x !== id) : cur.concat(id);
-    b.setAttribute('aria-pressed', String(!cur.includes(id)));
     try {
-      await flush();
-      S = await call('save-flights', { run_id: S.run.id, flight_wines: fw });
-      dirty.clear(); render();
+      await call('save-flights', { week_start: ws, flight_wines: fw });
+      S.weeks = S.weeks.filter(w => w.week_start !== ws).concat({ location: LOC, week_start: ws, flight_wines: fw });
+      index(); renderSheet();
     } catch(e){ toast(e.message); }
   });
 }
 
-function sentSummary(){
-  const ok = S.sms.filter(m => m.ok).length, bad = S.sms.filter(m => !m.ok);
-  return `<div class="ok">${ok ? `Texted ${ok} rep${ok===1?'':'s'}` : 'Marked ordered'}${S.run.approved_at ? ' on ' + new Date(S.run.approved_at).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'}) : ''}. This week is locked. Next week starts from these numbers plus what was ordered.</div>` +
-    (bad.length ? `<div class="warn">${bad.length} text${bad.length===1?'':'s'} failed: ${bad.map(b => esc(b.to_phone + ' (' + b.error + ')')).join(', ')}</div>` : '');
+/* ── review + send ───────────────────────────────────────── */
+function orderLines(){
+  return S.items.filter(w => w.active).map(lineFor).filter(l => l.cases > 0)
+    .map(l => ({ wine_id: l.w.id, cases: l.cases, used_wk: Math.round(l.perWk * 100) / 100, target: l.target, on_hand: l.oh ? Math.round(Math.max(0, l.oh.v) * 10) / 10 : null }));
 }
-
-function edit(id, field, val){
-  const d = dirty.get(id) || {};
-  d[field] = val === '' ? null : val;
-  dirty.set(id, d);
-  // live-update the order placeholder and group/footer totals without re-rendering inputs
-  const l = S.lines.find(x => x.wine_id === id);
-  const q = lineQty(l), ovEl = document.querySelector(`[data-ov="${id}"]`);
-  ovEl.placeholder = q;
-  const cz = document.getElementById('cz' + id); if (cz){ const cs = caseSize(wineById(id)); cz.textContent = q ? `${q * cs} btl` : `${cs}/case`; }
-  ovEl.classList.toggle('zero', !q);
-  ovEl.classList.toggle('over', d.order_qty != null && d.order_qty !== '');
-  document.getElementById('r' + id).classList.toggle('needs', needsCount(l));
-  const est = document.querySelector(`[data-est="${id}"]`); if (est) est.outerHTML = estHtml(l);
-  totals();
-  $('#saved').textContent = 'Saving…';
-  clearTimeout(saveTimer); saveTimer = setTimeout(flush, 700);
-}
-async function flush(){
-  if (!dirty.size || !S.run) return;
-  const lines = [...dirty.entries()].map(([wine_id, d]) => {
-    const l = S.lines.find(x => x.wine_id === wine_id);
-    return { wine_id, on_hand: 'on_hand' in d ? d.on_hand : l.on_hand, order_qty: 'order_qty' in d ? d.order_qty : l.order_qty };
-  });
-  try {
-    await call('save-lines', { run_id: S.run.id, lines });
-    lines.forEach(x => { const l = S.lines.find(y => y.wine_id === x.wine_id); l.on_hand = x.on_hand == null ? null : Number(x.on_hand); l.order_qty = x.order_qty == null ? null : Number(x.order_qty); });
-    dirty.clear(); $('#saved').textContent = 'Saved';
-  } catch(e){ $('#saved').textContent = 'Not saved: ' + e.message; }
-}
-function totals(){
-  if (!S.run) return;
-  const lines = S.lines.filter(l => wineById(l.wine_id));
-  const q = lines.reduce((s, l) => s + lineQty(l), 0);
-  const btl = lines.reduce((s, l) => s + lineBtl(l), 0);
-  const first = lines.filter(needsCount).length;
-  const cost = lines.reduce((s, l) => { const w = wineById(l.wine_id); return s + (w.unit_cost ? lineBtl(l) * Number(w.unit_cost) : 0); }, 0);
-  $('#totBtl').textContent = csTxt(q);
-  $('#totSub').textContent = `${btl} btl` + (first && !sent() ? `, ${first} need a first count` : '') + (cost ? `, about $${cost.toFixed(0)}` : '');
-  $('#review').disabled = sent();
-  $('#review').textContent = sent() ? 'Ordered' : 'Review order';
-}
-
-async function build(){
-  const btn = $('#build') || $('#rebuild'); if (btn){ btn.disabled = true; btn.textContent = 'Pulling Square sales…'; }
-  try { await flush(); const r = await call('build-run'); S = r.state; dirty.clear(); renderRuns(); render(); toast(`Pulled ${r.orders} Square orders.`); }
-  catch(e){ toast(e.message); if (btn){ btn.disabled = false; btn.textContent = 'Try again'; } }
-}
-
-/* review + send */
 $('#review').onclick = async () => {
-  await flush();
-  const lines = S.lines.filter(l => wineById(l.wine_id));
-  const uncounted = lines.filter(needsCount).map(l => wineById(l.wine_id).name);
-  const fs = S.run.flights_sold || {}, fw = S.run.flight_wines || {};
-  const flNo = FL.filter(([c]) => Number(fs[c]) && !(fw[c] || []).length).map(([, label]) => label.toLowerCase());
+  const lines = orderLines(), range = getRange();
+  const uncounted = S.items.filter(w => w.active && !IX.count.get(w.id)).map(w => w.name);
   let p;
-  try { p = await call('approve', { run_id: S.run.id, dry_run: true }); } catch(e){ toast(e.message); return; }
+  try { p = await call('order', { mode: 'preview', lines }); } catch(e){ toast(e.message); return; }
   const n = p.preview.length;
   $('#sheet').innerHTML = `
     <h2>${n ? `Text ${n} rep${n===1?'':'s'}` : 'Review order'}</h2>
-    <p class="muted">Each rep gets only their own wines. Already ordered another way? Mark it ordered so next week carries it forward.</p>
-    ${uncounted.length ? `<div class="warn">No starting count yet: ${uncounted.map(esc).join(', ')}. Those order the full target.</div>` : ''}
-    ${flNo.length ? `<div class="warn">No wines picked for ${flNo.join(', ')}. Those pours aren't coming off any wine.</div>` : ''}
+    <p class="muted">${lines.reduce((s, l) => s + l.cases, 0)} cases, based on sales ${fmtD(range.start)} to ${fmtD(range.end)}. Each rep gets only their own wines. Already ordered another way? Mark it ordered so on hand goes up.</p>
+    ${uncounted.length ? `<div class="warn">Never counted: ${uncounted.map(esc).join(', ')}. Those order the full target.</div>` : ''}
+    ${flightNote() ? `<div class="warn">${flightNote()}</div>` : ''}
     ${p.unassigned.length ? `<div class="warn">No rep for ${p.unassigned.map(esc).join(', ')}. These won't be texted. Set a rep under Wines.</div>` : ''}
-    ${p.preview.map(m => `<div class="msg"><div class="to">${esc(m.rep)} <span>${esc(phoneFmt(m.phone))}</span></div><pre>${esc(m.body)}</pre></div>`).join('') || '<div class="warn">Nothing to text — no rep has anything to order.</div>'}
+    ${p.preview.map(m => `<div class="msg"><div class="to">${esc(m.rep)} <span>${esc(phoneFmt(m.phone))}</span></div><pre>${esc(m.body)}</pre></div>`).join('') || '<div class="warn">Nothing to text: no rep has anything to order.</div>'}
     <div class="acts"><button class="btn" id="mCancel">Back</button><button class="btn" id="mMark">Mark ordered, no texts</button><button class="btn btn-gold" id="mSend" ${n ? '' : 'disabled'}>Send ${n} text${n===1?'':'s'}</button></div>`;
   $('#modal').classList.remove('hide');
   $('#mCancel').onclick = closeModal;
-  $('#mMark').onclick = async () => {
-    $('#mMark').disabled = true; $('#mMark').textContent = 'Saving…';
-    try { await call('mark-ordered', { run_id: S.run.id }); closeModal(); await load(S.run.id); toast('Marked ordered.'); }
-    catch(e){ toast(e.message); $('#mMark').disabled = false; $('#mMark').textContent = 'Try again'; }
-  };
-  $('#mSend').onclick = async () => {
-    $('#mSend').disabled = true; $('#mSend').textContent = 'Sending…';
+  const go = async (mode, btn) => {
+    btn.disabled = true; btn.textContent = mode === 'send' ? 'Sending…' : 'Saving…';
     try {
-      const r = await call('approve', { run_id: S.run.id });
-      const bad = r.sent.filter(x => !x.ok);
-      closeModal(); await load(S.run.id);
-      toast(bad.length ? `${bad.length} text${bad.length===1?'':'s'} failed. Fix and send again.` : `Sent to ${r.sent.length} rep${r.sent.length===1?'':'s'}.`);
-    } catch(e){ toast(e.message); $('#mSend').disabled = false; $('#mSend').textContent = 'Try again'; }
+      const r = await call('order', { mode, lines, range });
+      lsSet('ovr', {});
+      closeModal(); await load();
+      const bad = (r.sent || []).filter(x => !x.ok);
+      toast(mode === 'mark' ? 'Marked ordered.' : bad.length ? `${bad.length} text${bad.length===1?'':'s'} failed. See the Orders tab to send again.` : `Sent to ${r.sent.length} rep${r.sent.length===1?'':'s'}.`);
+    } catch(e){ toast(e.message); btn.disabled = false; btn.textContent = 'Try again'; }
   };
+  $('#mMark').onclick = () => go('mark', $('#mMark'));
+  $('#mSend').onclick = () => go('send', $('#mSend'));
 };
 function closeModal(){ $('#modal').classList.add('hide'); }
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+/* ── ORDERS (history) ────────────────────────────────────── */
+function renderOrders(){
+  const el = $('#tab-orders');
+  el.innerHTML = `<div class="week"><div><h2>Orders</h2><div class="meta">What went out. Each order adds its bottles to on hand. Remove one that never happened.</div></div></div>
+    <div class="olist">${S.orders.map(o => {
+      const ls = S.order_lines.filter(l => l.run_id === o.id);
+      const sms = S.sms.filter(m => m.run_id === o.id);
+      const lastBy = new Map(); sms.forEach(m => lastBy.set(m.rep_id, m));
+      const failed = [...lastBy.values()].filter(m => !m.ok);
+      const cs = ls.reduce((s, l) => s + (Number(l.final_cases) || 0), 0);
+      return `<div class="ocard"><h3>${new Date(o.approved_at).toLocaleString('en-US',{weekday:'short',month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'})}
+        <small>${cs} case${cs===1?"":"s"} · sales ${md(o.period_start)}–${md(o.period_end)} · ${sms.length ? `${[...lastBy.values()].filter(m => m.ok).length} of ${lastBy.size} reps texted` : 'marked ordered, no texts'}</small></h3>
+        <table>${ls.map(l => { const w = wineById(l.wine_id), rep = repById(l.rep_id); return `<tr><td>${esc(w ? w.name : '#' + l.wine_id)}</td><td class="muted">${esc(rep ? rep.name : '')}</td><td class="r">${l.final_cases} cs</td><td class="r muted">${l.final_qty} btl</td></tr>`; }).join('')}</table>
+        ${failed.length ? `<div class="warn">Not delivered: ${failed.map(m => esc((repById(m.rep_id)?.name || m.to_phone) + ' (' + m.error + ')')).join(', ')}</div>` : ''}
+        <div class="acts">${failed.length ? `<button class="btn btn-sm btn-gold" data-resend="${o.id}">Send failed texts again</button>` : ''}<button class="btn btn-sm" data-delo="${o.id}">Remove</button></div></div>`;
+    }).join('') || '<div class="empty">No orders yet.</div>'}</div>`;
+  el.querySelectorAll('[data-resend]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try { const r = await call('resend', { run_id: +b.dataset.resend }); const bad = r.sent.filter(x => !x.ok); toast(bad.length ? `${bad.length} still failed.` : 'Sent.'); await load(); }
+    catch(e){ toast(e.message); b.disabled = false; }
+  });
+  el.querySelectorAll('[data-delo]').forEach(b => b.onclick = async () => {
+    if (!confirm('Remove this order? Its bottles come back off on hand. No texts are sent.')) return;
+    try { await call('delete-order', { run_id: +b.dataset.delo }); await load(); } catch(e){ toast(e.message); }
+  });
+}
 
 /* ── REPS ────────────────────────────────────────────────── */
 function renderReps(){
@@ -559,18 +703,18 @@ function renderReps(){
       <button class="btn btn-gold" id="nrAdd" style="margin-top:12px">Add rep</button>
     </div>`;
   $('#nrAdd').onclick = async () => {
-    try { await call('save-rep', { rep: { name: $('#nrName').value, company: $('#nrCo').value, phone: $('#nrPh').value } }); toast('Rep added.'); await load(S.run && S.run.id); }
+    try { await call('save-rep', { rep: { name: $('#nrName').value, company: $('#nrCo').value, phone: $('#nrPh').value } }); toast('Rep added.'); await load(); }
     catch(e){ toast(e.message); }
   };
   el.querySelectorAll('[data-save]').forEach(b => b.onclick = async () => {
     const id = +b.dataset.save, f = k => el.querySelector(`[data-r="${id}"][data-f="${k}"]`);
-    try { await call('save-rep', { rep: { id, name: f('name').value, company: f('company').value, phone: f('phone').value, active: f('active').checked } }); toast('Saved.'); await load(S.run && S.run.id); }
+    try { await call('save-rep', { rep: { id, name: f('name').value, company: f('company').value, phone: f('phone').value, active: f('active').checked } }); toast('Saved.'); await load(); }
     catch(e){ toast(e.message); }
   });
   el.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
     const r = repById(+b.dataset.del);
     if (!confirm(`Remove ${r.name}? Their wines will need a new rep.`)) return;
-    try { await call('delete-rep', { id: r.id }); await load(S.run && S.run.id); } catch(e){ toast(e.message); }
+    try { await call('delete-rep', { id: r.id }); await load(); } catch(e){ toast(e.message); }
   });
 }
 
@@ -597,7 +741,7 @@ function renderWines(){
           <span class="muted" style="font-size:.78rem;margin-left:auto">Square: ${esc(w.square_name)}</span></div>
       </div>`).join('') || '<div class="empty">Nothing here.</div>'}`;
   el.querySelectorAll('[data-wf]').forEach(b => b.onclick = () => { wineFilter = b.dataset.wf; renderWines(); });
-  $('#syncSq').onclick = async () => { try { const r = await call('sync-catalog'); toast(r.added ? `${r.added} new wine${r.added===1?'':'s'} found (off the sheet until they sell).` : 'No new wines in Square.'); await load(S.run && S.run.id); } catch(e){ toast(e.message); } };
+  $('#syncSq').onclick = async () => { try { const r = await call('sync-catalog'); toast(r.added ? `${r.added} new wine${r.added===1?'':'s'} found (off the sheet until they sell).` : 'No new wines in Square.'); await load(); } catch(e){ toast(e.message); } };
   el.querySelectorAll('[data-w] [data-f]').forEach(inp => inp.addEventListener('change', async () => {
     const id = +inp.closest('[data-w]').dataset.w, k = inp.dataset.f;
     const val = inp.type === 'checkbox' ? inp.checked : inp.value;
@@ -606,7 +750,8 @@ function renderWines(){
       const w = wineById(id); w[k] = k === 'rep_id' ? (val ? Number(val) : null) : (inp.type === 'number' ? (val === '' ? null : Number(val)) : val);
       if (k === 'active' || k === 'kind') renderWines();
       $('#saved').textContent = 'Saved';
-      toast('Saved.' + (k === 'active' && val && S.run && S.run.status !== 'sent' ? ' Tap Refresh sales on the Order tab to add it to this week.' : ''));
+      if (['active','kind','pours_per_bottle','min_par','case_size'].includes(k)) index();
+      toast('Saved.');
     } catch(e){ toast(e.message); }
   }));
 }
@@ -617,26 +762,25 @@ function renderSettings(){
   $('#tab-settings').innerHTML = `
     <div class="week"><div><h2>Settings</h2><div class="meta">For ${LOC === 'memphis' ? 'Memphis' : 'Nashville'}.</div></div></div>
     <div class="card">
-      <label class="fld"><span>Text me when the order is ready (every Tuesday around 11 am)</span><input class="txt" id="stPhone" type="tel" value="${esc(phoneFmt(s.notify_phone || ''))}" placeholder="Your mobile"></label>
+      <label class="fld"><span>Text me when the order is ready (every Sunday around 11 am, when the week's sales are in)</span><input class="txt" id="stPhone" type="tel" value="${esc(phoneFmt(s.notify_phone || ''))}" placeholder="Your mobile"></label>
       <div class="grid2" style="margin-top:12px">
-        <label class="fld"><span>Cushion over last week's sales</span>
-          <select class="txt" id="stBuf">${[1,1.1,1.25,1.5,1.75,2].map(v => `<option value="${v}" ${Number(s.buffer)===v?'selected':''}>${v===1?'None (exactly last week)':'+' + Math.round((v-1)*100) + '%'}</option>`).join('')}</select></label>
+        <label class="fld"><span>Cushion over the sales you order from</span>
+          <select class="txt" id="stBuf">${[1,1.1,1.25,1.5,1.75,2].map(v => `<option value="${v}" ${Number(s.buffer)===v?'selected':''}>${v===1?'None':'+' + Math.round((v-1)*100) + '%'}</option>`).join('')}</select></label>
         <label class="fld"><span>Sign the rep texts as</span><input class="txt" id="stSign" value="${esc(s.sign_off || '')}"></label>
         <label class="fld"><span>Wine per flight (oz)</span><input class="txt" id="stFlOz" type="number" inputmode="decimal" step="0.5" value="${esc(s.flight_oz ?? 6)}"></label>
       </div>
       <button class="btn btn-gold" id="stSave" style="margin-top:14px">Save settings</button>
     </div>`;
   $('#stSave').onclick = async () => {
-    try { await call('save-settings', { settings: { notify_phone: $('#stPhone').value, buffer: $('#stBuf').value, sign_off: $('#stSign').value, flight_oz: $('#stFlOz').value } }); toast('Settings saved.'); await load(S.run && S.run.id); }
+    try { await call('save-settings', { settings: { notify_phone: $('#stPhone').value, buffer: $('#stBuf').value, sign_off: $('#stSign').value, flight_oz: $('#stFlOz').value } }); toast('Settings saved.'); await load(); }
     catch(e){ toast(e.message); }
   };
 }
 
 /* ── wiring ──────────────────────────────────────────────── */
-document.querySelectorAll('.tab').forEach(b => b.onclick = async () => { await flush(); TAB = b.dataset.tab; render(); });
-$('#locSel').onchange = async e => { await flush(); LOC = e.target.value; try{ localStorage.setItem('greys_wine_loc', LOC); }catch(_){} await load(); };
-$('#runSel').onchange = async e => { await flush(); await load(+e.target.value); };
-window.addEventListener('beforeunload', () => { if (dirty.size) flush(); });
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => { TAB = b.dataset.tab; render(); });
+$('#locSel').onchange = async e => { LOC = e.target.value; try{ localStorage.setItem('greys_wine_loc', LOC); }catch(_){} S = null; await load(); pullMissing(); };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S) pullMissing(); });
 
 (async () => {
   const { data } = await sb.auth.getSession();
