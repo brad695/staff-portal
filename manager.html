@@ -5499,7 +5499,7 @@ window.addEventListener('DOMContentLoaded', async ()=>{
 #panel-cheese .cp-sale h4{margin:0 0 2px;font-size:15px}
 #panel-cheese .cp-sale .cp-small{margin:0 0 10px}
 #panel-cheese .cp-find{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 8px}
-#panel-cheese .cp-find input{width:auto;flex:0 1 190px;min-width:0}
+#panel-cheese .cp-find input{width:auto;flex:0 1 170px;min-width:0}
 #panel-cheese .cp-find input[data-link]{flex:1 1 220px}
 #panel-cheese .cp-hits{display:flex;flex-direction:column;gap:6px;margin:0 0 8px}
 #panel-cheese .cp-hit{display:block;width:100%;text-align:left;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:9px 12px;font:inherit;font-size:14px;color:var(--ink);cursor:pointer}
@@ -14159,6 +14159,7 @@ const cpCall=(action,p)=>ccFnJson('square-club',Object.assign({action},p||{}));
 const CP_SHOP={memphis:'Memphis',nashville:'Nashville'};
 const cpLong=m=>m?fmtMonth(String(m).slice(0,10)):'';
 const cpShort=m=>m?new Date(String(m).slice(0,10)+'T00:00:00').toLocaleDateString('en-US',{month:'short',year:'numeric'}):'';
+const cpDaysBack=(iso,n)=>{const t=new Date(iso+'T12:00:00Z');t.setUTCDate(t.getUTCDate()-n);return t.toISOString().slice(0,10);};
 const cpDay=iso=>iso?new Date(String(iso).length>10?iso:iso+'T00:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'';
 function cpAddMonths(m,k){let [y,mo]=String(m).slice(0,7).split('-').map(Number);const t=y*12+(mo-1)+k;return Math.floor(t/12)+'-'+String(t%12+1).padStart(2,'0')+'-01';}
 function cpMonths(from,n){const out=[];for(let i=0;i<n;i++)out.push(cpAddMonths(from,i));return out;}
@@ -14202,8 +14203,8 @@ function cpAdd(){
     </div>
     <div class="cp-sale" data-salebox>
       <h4>Which Square sale paid for it?</h4>
-      <p class="muted cp-small">Pick the day it was sold. We fill in what Square knows, and make sure a sale is only added once.</p>
-      <div class="cp-find"><input type="date" data-day aria-label="Day it was sold" max="${esc(d.today)}" value="${esc(d.today)}"><button type="button" class="btn btn-ghost btn-sm" data-find>Find sales</button></div>
+      <p class="muted cp-small">Pick when it was sold — up to 3 months at a time. We fill in what Square knows, and make sure a sale is only added once.</p>
+      <div class="cp-find"><label class="cp-small muted" for="cp-from">From</label><input type="date" id="cp-from" data-from aria-label="Sold from" max="${esc(d.today)}" value="${esc(cpDaysBack(d.today,30))}"><label class="cp-small muted" for="cp-to">to</label><input type="date" id="cp-to" data-to aria-label="Sold through" max="${esc(d.today)}" value="${esc(d.today)}"><button type="button" class="btn btn-ghost btn-sm" data-find>Find sales</button></div>
       <div class="cp-find" data-linkrow hidden><input type="text" data-link aria-label="Square receipt link" placeholder="Paste the Square receipt link" autocomplete="off" maxlength="500"><button type="button" class="btn btn-ghost btn-sm" data-findlink>Look it up</button></div>
       <div class="cp-hits" data-hits aria-live="polite"></div>
       <label class="nl-chk"><input type="checkbox" data-nosale> There’s no Square sale for this one</label>
@@ -14277,7 +14278,7 @@ function cpAdd(){
     catch(e){q('[data-linkrow]').hidden=false;cpErr(f,e.message);}
     CP.busy=false;btn.disabled=false;btn.textContent=was;
   };
-  q('[data-find]').addEventListener('click',e=>{const day=q('[data-day]').value;if(!day)return cpErr(f,'Pick the day it was sold.');find(e.currentTarget,{date:day},'No Cheese Club packages were sold that day. Try another day, or paste the receipt link.');});
+  q('[data-find]').addEventListener('click',e=>{const a=q('[data-from]').value,z=q('[data-to]').value;if(!a||!z)return cpErr(f,'Pick the days to look through.');if(a>z)return cpErr(f,'The first day comes after the last one.');find(e.currentTarget,{from:a,to:z},'No Cheese Club packages were sold in those days. Try other days, or paste the receipt link.');});
   q('[data-findlink]').addEventListener('click',e=>{const l=q('[data-link]').value.trim();if(!l)return cpErr(f,'Paste the receipt link first.');find(e.currentTarget,{receipt:l},'No sale found for that link.');});
   q('[data-nosale]').addEventListener('change',e=>{if(e.target.checked){unpick();sync();}});
   f.querySelectorAll('[data-plan]').forEach(b=>b.addEventListener('click',()=>{q('[data-f="boxes"]').value=b.dataset.plan;sync();}));
