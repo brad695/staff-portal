@@ -5495,6 +5495,20 @@ window.addEventListener('DOMContentLoaded', async ()=>{
 #panel-cheese .cp-open{margin-top:8px;font-size:13.5px}
 #panel-cheese .cp-21{margin:0 0 12px;font-size:14px}
 #panel-cheese .cp-sum{margin:0 0 14px;padding:10px 12px;background:var(--alt);border-radius:10px;font-size:14px}
+#panel-cheese .cp-sale{margin:0 0 16px;padding:12px 14px;border:1px solid var(--line);border-radius:12px}
+#panel-cheese .cp-sale h4{margin:0 0 2px;font-size:15px}
+#panel-cheese .cp-sale .cp-small{margin:0 0 10px}
+#panel-cheese .cp-find{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 8px}
+#panel-cheese .cp-find input{width:auto;flex:0 1 190px;min-width:0}
+#panel-cheese .cp-find input[data-link]{flex:1 1 220px}
+#panel-cheese .cp-hits{display:flex;flex-direction:column;gap:6px;margin:0 0 8px}
+#panel-cheese .cp-hit{display:block;width:100%;text-align:left;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:9px 12px;font:inherit;font-size:14px;color:var(--ink);cursor:pointer}
+#panel-cheese .cp-hit:hover:not(:disabled){border-color:#c9d6cc}
+#panel-cheese .cp-hit:disabled{cursor:default;opacity:.7}
+#panel-cheese .cp-hit.on{border-color:var(--green);background:var(--alt);opacity:1}
+#panel-cheese .cp-hit small{display:block;color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
+#panel-cheese .cp-plans{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 8px}
+#panel-cheese .cp-plans .btn[aria-pressed="true"]{background:var(--green);border-color:var(--green);color:#fff}
 #panel-cheese .cp-err{margin:0 0 12px;background:#fbeeec;border:1px solid #efc9c3;color:#8c3b2e;border-radius:10px;padding:9px 12px;font-size:13.5px}
 #panel-cheese .cp-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 #panel-cheese .cp-title h3{margin:0 0 2px}
@@ -14186,6 +14200,14 @@ function cpAdd(){
       <label class="cp-kind"><input type="radio" name="cpkind" value="prepaid" checked><span><b>Prepaid</b><small>They paid up front — a year, or any number of boxes</small></span></label>
       <label class="cp-kind"><input type="radio" name="cpkind" value="comp"><span><b>Comp</b><small>On the house</small></span></label>
     </div>
+    <div class="cp-sale" data-salebox>
+      <h4>Which Square sale paid for it?</h4>
+      <p class="muted cp-small">Pick the day it was sold. We fill in what Square knows, and make sure a sale is only added once.</p>
+      <div class="cp-find"><input type="date" data-day aria-label="Day it was sold" max="${esc(d.today)}" value="${esc(d.today)}"><button type="button" class="btn btn-ghost btn-sm" data-find>Find sales</button></div>
+      <div class="cp-find" data-linkrow hidden><input type="text" data-link aria-label="Square receipt link" placeholder="Paste the Square receipt link" autocomplete="off" maxlength="500"><button type="button" class="btn btn-ghost btn-sm" data-findlink>Look it up</button></div>
+      <div class="cp-hits" data-hits aria-live="polite"></div>
+      <label class="nl-chk"><input type="checkbox" data-nosale> There’s no Square sale for this one</label>
+    </div>
     <div class="cp-grid">
       <div class="nl-fld"><label class="nl-lbl" for="cp-first">First name</label><input id="cp-first" data-f="first_name" maxlength="60" autocomplete="off"></div>
       <div class="nl-fld"><label class="nl-lbl" for="cp-last">Last name</label><input id="cp-last" data-f="last_name" maxlength="60" autocomplete="off"></div>
@@ -14194,11 +14216,12 @@ function cpAdd(){
       <div class="nl-fld"><label class="nl-lbl" for="cp-club">Club</label><select id="cp-club" data-f="club">${clubs.map(c=>`<option value="${esc(c.slug)}">${esc(c.name)}</option>`).join('')}</select></div>
       <div class="nl-fld"><label class="nl-lbl" for="cp-shop">Pickup shop</label><select id="cp-shop" data-f="shop"></select></div>
       <div class="nl-fld"><label class="nl-lbl" for="cp-firstm">First box</label><select id="cp-firstm" data-f="first_month">${months.map(m=>`<option value="${m}">${esc(cpLong(m))}</option>`).join('')}</select></div>
-      <div class="nl-fld"><label class="nl-lbl" for="cp-boxes">How many boxes</label><input id="cp-boxes" type="number" inputmode="numeric" min="1" max="36" step="1" value="12" data-f="boxes"><label class="nl-chk cp-open" hidden><input type="checkbox" data-open> No end date</label></div>
+      <div class="nl-fld"><label class="nl-lbl" for="cp-boxes">Plan <small class="muted">— one box a month</small></label><div class="cp-plans" role="group" aria-label="Plan">${[[3,'3 months'],[6,'6 months'],[12,'Yearly']].map(([n,l])=>`<button type="button" class="btn btn-ghost btn-sm" data-plan="${n}" aria-pressed="false">${l}</button>`).join('')}</div><input id="cp-boxes" type="number" inputmode="numeric" min="1" max="36" step="1" placeholder="or another number of boxes" data-f="boxes"><label class="nl-chk cp-open" hidden><input type="checkbox" data-open> No end date</label></div>
     </div>
     <label class="nl-chk cp-21" hidden><input type="checkbox" data-21> This club includes wine — I checked they're 21 or older</label>
     <div class="cp-sum" data-sum aria-live="polite"></div>
     <div class="nl-fld"><label class="nl-lbl" for="cp-note">Note for staff <small class="muted">— what they paid, where, who okayed it</small></label><textarea id="cp-note" data-f="note" rows="2" maxlength="500"></textarea></div>
+    <label class="nl-chk cp-2nd" hidden><input type="checkbox" data-second> Add it anyway — they bought a second one, so there are two boxes a month (a gift, for example)</label>
     <label class="nl-chk"><input type="checkbox" data-mail checked> Email them a welcome with their membership link</label>
     <div class="cp-err" data-err role="alert" hidden></div>
     <div class="cp-btns"><button type="button" class="btn btn-primary" data-go>Add membership</button><button type="button" class="btn btn-ghost" data-cancel>Cancel</button></div>
@@ -14208,16 +14231,69 @@ function cpAdd(){
   q('[data-f="first_month"]').value=d.default_first||d.month;
   cpShopOpts(q('[data-f="shop"]'),club());
   const kind=()=>f.querySelector('input[name="cpkind"]:checked').value;
+  // the register sale: what Square says was bought sets the plan and the club, and locks them
+  let sale=null,filled={};
+  const lock=()=>{
+    const u=sale&&sale.u;
+    f.querySelectorAll('[data-plan]').forEach(b=>{b.disabled=!!(u&&u.months);});
+    q('[data-f="club"]').disabled=!!(u&&u.club&&clubs.some(c=>c.slug===u.club));
+  };
+  const unpick=()=>{ // what the last sale filled in goes with it; anything typed since stays
+    Object.keys(filled).forEach(k=>{const i=q(`[data-f="${k}"]`);if(i.value===filled[k])i.value='';});
+    filled={};sale=null;q('.cp-2nd').hidden=true;q('[data-second]').checked=false;
+    q('[data-hits]').querySelectorAll('.cp-hit').forEach(b=>{b.classList.remove('on');b.setAttribute('aria-pressed','false');});
+  };
+  const pick=(v,u,btn)=>{
+    const again=sale&&sale.v.order_id===v.order_id&&sale.u.unit===u.unit;
+    unpick();
+    if(!again){
+      sale={v,u};btn.classList.add('on');btn.setAttribute('aria-pressed','true');q('[data-nosale]').checked=false;
+      const put=(k,x)=>{const i=q(`[data-f="${k}"]`);if(x&&!i.value.trim()){i.value=x;filled[k]=i.value;}};
+      ['first_name','last_name','email','phone'].forEach(k=>put(k,v.buyer&&v.buyer[k]));
+      if(u.months){q('[data-f="boxes"]').value=u.months;filled.boxes=String(u.months);}
+      if(u.club&&clubs.some(c=>c.slug===u.club))q('[data-f="club"]').value=u.club;
+      cpShopOpts(q('[data-f="shop"]'),club(),v.shop);
+    }
+    cpErr(f,'');sync();
+  };
+  const hits=(sales,none)=>{
+    const h=q('[data-hits]');h.innerHTML='';unpick();sync();
+    if(!sales.length){h.append($(`<p class="muted cp-small" style="margin:0">${esc(none)}</p>`));q('[data-linkrow]').hidden=false;return;}
+    sales.forEach(v=>v.units.forEach(u=>{
+      const gone=v.refunded==='full',who=((v.buyer.first_name||'')+' '+(v.buyer.last_name||'')).trim();
+      const b=$(`<button type="button" class="cp-hit" aria-pressed="false"><b>${esc(u.item)}</b> · ${esc(mbMoney(u.cents))}
+        <small>${esc([v.sold_label,CP_SHOP[v.shop]||v.shop,v.receipt_number?'receipt '+v.receipt_number:'',v.has_customer?who:v.tab?'tab “'+v.tab+'”':''].filter(Boolean).join(' · '))}</small>
+        ${v.note?`<small>Note: ${esc(v.note)}</small>`:''}
+        <small>${u.member?'✓ Already added — '+esc(u.member.name)+' ('+esc(u.member.code)+')':gone?'Refunded in Square':(v.refunded==='part'?'Part of this sale was refunded — check it first. ':'')+(v.has_customer?'':'No customer on this sale — ask for their name and email.')}</small></button>`);
+      b.disabled=!!u.member||gone;
+      b.addEventListener('click',()=>pick(v,u,b));
+      h.append(b);
+    }));
+    q('[data-linkrow]').hidden=false;
+  };
+  const find=async(btn,p,none)=>{
+    if(CP.busy)return;CP.busy=true;btn.disabled=true;const was=btn.textContent;btn.textContent='Looking…';cpErr(f,'');
+    try{const r=await cpCall('comp_sales',p);hits(r.sales||[],none);}
+    catch(e){q('[data-linkrow]').hidden=false;cpErr(f,e.message);}
+    CP.busy=false;btn.disabled=false;btn.textContent=was;
+  };
+  q('[data-find]').addEventListener('click',e=>{const day=q('[data-day]').value;if(!day)return cpErr(f,'Pick the day it was sold.');find(e.currentTarget,{date:day},'No Cheese Club packages were sold that day. Try another day, or paste the receipt link.');});
+  q('[data-findlink]').addEventListener('click',e=>{const l=q('[data-link]').value.trim();if(!l)return cpErr(f,'Paste the receipt link first.');find(e.currentTarget,{receipt:l},'No sale found for that link.');});
+  q('[data-nosale]').addEventListener('change',e=>{if(e.target.checked){unpick();sync();}});
+  f.querySelectorAll('[data-plan]').forEach(b=>b.addEventListener('click',()=>{q('[data-f="boxes"]').value=b.dataset.plan;sync();}));
   const sync=()=>{
     const c=club(),comp=kind()==='comp',open=comp&&q('[data-open]').checked;
+    q('[data-salebox]').hidden=comp; if(comp&&sale)unpick();
+    lock();
+    f.querySelectorAll('[data-plan]').forEach(b=>b.setAttribute('aria-pressed',String(!open&&q('[data-f="boxes"]').value===b.dataset.plan)));
     q('.cp-open').hidden=!comp; if(!comp)q('[data-open]').checked=false;
-    q('[data-f="boxes"]').disabled=open;
+    q('[data-f="boxes"]').disabled=open||!!(sale&&sale.u.months);
     q('.cp-21').hidden=!(c&&c.age_21);
     const fm=q('[data-f="first_month"]').value,n=Math.round(Number(q('[data-f="boxes"]').value));
     let t;
     if(open)t=`On us from <b>${esc(cpLong(fm))}</b> — no end date.`;
     else if(n>=1&&n<=36)t=`<b>${n} box${n===1?'':'es'}</b>: ${esc(cpLong(fm))}${n>1?' through '+esc(cpLong(cpAddMonths(fm,n-1))):''}. ${comp?'On the house':'Already paid for'} — nothing is charged.`;
-    else t='Boxes: 1 to 36.';
+    else t='Pick a plan: 3 months, 6 months or yearly.';
     q('[data-sum]').innerHTML=t;
   };
   f.addEventListener('change',e=>{if(e.target.matches('[data-f="club"]'))cpShopOpts(q('[data-f="shop"]'),club(),q('[data-f="shop"]').value);sync();});
@@ -14230,12 +14306,18 @@ function cpAdd(){
     const p={kind:kind(),first_name:v('first_name'),last_name:v('last_name'),email:v('email'),phone:v('phone'),club:v('club'),shop:v('shop'),first_month:v('first_month'),note:v('note'),send_email:q('[data-mail]').checked};
     if(p.kind==='comp'&&q('[data-open]').checked)p.open_ended=true;else p.boxes=Number(v('boxes'));
     if(club()&&club().age_21)p.age_21=q('[data-21]').checked;
+    if(p.kind==='prepaid'){
+      if(sale){p.sale={order_id:sale.v.order_id,unit:sale.u.unit};if(q('[data-second]').checked)p.second=true;}
+      else if(!q('[data-nosale]').checked)return cpErr(f,'Find the Square sale and pick it, or tick “There’s no Square sale for this one”.');
+    }
+    if(!p.open_ended&&!(p.boxes>=1&&p.boxes<=36))return cpErr(f,'Pick a plan: 3 months, 6 months or yearly.');
     if(!p.first_name)return cpErr(f,'Add their first name.');
     if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(p.email))return cpErr(f,'Check the email address — their membership link goes there.');
     if(club()&&club().age_21&&!p.age_21)return cpErr(f,'Tick the box to confirm they’re 21 or older.');
     cpErr(f,'');CP.busy=true;const b=q('[data-go]');b.disabled=true;b.textContent='Adding…';
     try{
-      const r=await cpCall('comp_add',p);
+      const res=await ccFn('square-club',Object.assign({action:'comp_add'},p)),r=await res.json().catch(()=>({}));
+      if(!res.ok||r.error){if(r.second)q('.cp-2nd').hidden=false;throw new Error(r.error||('Request failed ('+res.status+')'));}
       toast(r.email_sent?'Added — welcome email sent to '+p.email+'.':r.email_sent===false?'Added — but the welcome email didn’t go out. Use “Resend welcome email”.':'Added.',r.email_sent===false);
       CP.busy=false;cpReload(r.member&&r.member.id);
     }catch(e){CP.busy=false;b.disabled=false;b.textContent='Add membership';cpErr(f,e.message);}
@@ -14264,6 +14346,7 @@ function cpEdit(){
       ${fact('Keep it going',keep)}
       ${fact('Email',esc(m.email)+(m.phone?' · '+esc(m.phone):''))}
       ${fact('Added',esc(m.added_by==='table22-migration'?'Moved from Table22':m.added_by||'')+(m.created_at?' · '+esc(cpDay(m.created_at)):''))}
+      ${fact('Paid at the register',m.sale?esc([cpDay(m.sale.sold_on),CP_SHOP[m.sale.shop]||'',m.sale.cents?mbMoney(m.sale.cents):''].filter(Boolean).join(' · '))+(/^https:\/\/squareup\.com\//.test(m.sale.receipt_url||'')?` · <a href="${esc(m.sale.receipt_url)}" target="_blank" rel="noopener">receipt${m.sale.receipt_number?' '+esc(m.sale.receipt_number):''}</a>`:''):'')}
       ${fact('Gift for',giftFact(m.id))}
       ${fact('Note',m.note?esc(m.note):'')}
     </dl>
