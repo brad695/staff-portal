@@ -342,6 +342,11 @@ const caseSize = (w: any) => Math.max(1, Number(w?.case_size) || 12);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const mdy = (iso: string) => { const [, m, d] = iso.split("-"); return `${Number(m)}/${Number(d)}`; };
 
+// The rep text. Manager can change it in Settings (wine_settings.sms_template / sms_line);
+// blank = these defaults. {placeholders} are filled per rep / per wine.
+const DEFAULT_SMS = "Hi {rep}, wine order for {shop}:\n{order}\nPlease confirm & let me know delivery day. Thanks! – {sign}";
+const fill = (t: string, v: Record<string, unknown>) => t.replace(/\{(\w+)\}/g, (m, k) => (k in v ? String(v[k]) : m));
+
 // lines: [{wine_id, cases, used_wk?, target?, on_hand?}] from the page
 async function orderMessages(slug: string, lines: any[]) {
   const [{ data: items }, { data: reps }, { data: settings }] = await Promise.all([
@@ -364,13 +369,19 @@ async function orderMessages(slug: string, lines: any[]) {
     byRep.get(w.rep_id)!.push({ wine: w, qty: cases });
   }
   const shop = `GREYS ${cap(slug)}`;
+  const tpl = String(settings?.sms_template || "").trim() || DEFAULT_SMS;
+  const lineTpl = String(settings?.sms_line || "").trim();
   const messages = [...byRep.entries()].map(([repId, rows]) => {
     const rep = repById.get(repId);
     const list = rows.map((r) => {
       const cs = caseSize(r.wine);
-      return cs === 1 ? `• ${r.qty} btl ${r.wine.name}` : `• ${r.qty} cs ${r.wine.name} (${r.qty * cs} btl)`;
+      if (!lineTpl) return cs === 1 ? `• ${r.qty} btl ${r.wine.name}` : `• ${r.qty} cs ${r.wine.name} (${r.qty * cs} btl)`;
+      return fill(lineTpl, { wine: r.wine.name, cases: r.qty, bottles: r.qty * cs, case_size: cs });
     }).join("\n");
-    const body = `Hi ${String(rep.name).split(" ")[0]}, wine order for ${shop}:\n${list}\nPlease confirm & let me know delivery day. Thanks! – ${settings?.sign_off || "GREYS"}`;
+    const body = fill(tpl, {
+      rep: String(rep.name).split(" ")[0], rep_full: rep.name, company: rep.company || "", shop, order: list,
+      cases: rows.reduce((t, r) => t + r.qty, 0), sign: settings?.sign_off || "GREYS",
+    }).trim();
     return { rep_id: repId, rep: rep.name, phone: rep.phone, body, lines: rows.length };
   });
   return { messages, unassigned, clean };
@@ -604,6 +615,8 @@ Deno.serve(async (req) => {
         if ("notify_phone" in s) row.notify_phone = s.notify_phone ? (e164(s.notify_phone) || "") : "";
         if ("sign_off" in s) row.sign_off = String(s.sign_off ?? "").slice(0, 60);
         if ("flight_oz" in s) row.flight_oz = Math.min(12, Math.max(1, Number(s.flight_oz) || 6));
+        if ("sms_template" in s) row.sms_template = String(s.sms_template ?? "").slice(0, 1000);
+        if ("sms_line" in s) row.sms_line = String(s.sms_line ?? "").replace(/[\r\n]+/g, " ").slice(0, 200);
         const { error } = await admin.from("wine_settings").upsert(row);
         if (error) return json({ error: error.message }, 500);
         return json({ ok: true });

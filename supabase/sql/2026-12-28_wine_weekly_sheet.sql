@@ -70,3 +70,11 @@ update public.wine_runs set status = 'old' where status = 'draft';
 
 -- Sundays 17:00 UTC = 11am CST / noon CDT: pull last week's sales, text the manager.
 select cron.alter_job((select jobid from cron.job where jobname = 'wine-orders-weekly'), schedule := '0 17 * * 0');
+
+-- Sheet-only mapping: a Square item's sales can count as another wine (unused for now;
+-- Mav chose not to map Abbondanza to Corte Fiore on Dec 28).
+alter table public.wine_items add column if not exists sales_into bigint references public.wine_items(id) on delete set null;
+
+-- The rep text is editable in Settings (blank = standard wording in the function).
+alter table public.wine_settings add column if not exists sms_template text not null default '';
+alter table public.wine_settings add column if not exists sms_line text not null default '';
