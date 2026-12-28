@@ -178,9 +178,6 @@ async function syncCatalog(slug: string, wines: { square_item_id: string; varian
 }
 
 // ---------- dates (Central) ----------
-function chicagoToday(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-}
 const addDays = (iso: string, n: number) => {
   const d = new Date(iso + "T12:00:00Z");
   d.setUTCDate(d.getUTCDate() + n);
