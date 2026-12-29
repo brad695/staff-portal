@@ -164,6 +164,31 @@ table.ws{ border-collapse:separate; border-spacing:0; width:100%; font-size:12px
 .ws.wl tr.off td.nm input{ color:var(--sub); font-weight:500; }
 @media (max-width:700px){ .ws.wl td.nm{ min-width:150px; } .ws.wl td.nm input{ min-width:140px; } }
 
+/* count tab: made for a phone */
+.ct-top{ position:sticky; top:0; z-index:5; background:#fff; padding:6px 0 8px; border-bottom:1px solid var(--line-soft); margin-bottom:6px; }
+.ct-top .row1{ display:flex; gap:8px; align-items:center; }
+.ct-top input[type=search]{ flex:1; min-width:0; min-height:44px; padding:0 12px; border:1px solid var(--line); border-radius:var(--r); font-size:16px; }
+.ct-prog{ font-size:13px; color:var(--sub); margin-top:6px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.ct-prog b{ color:var(--ink); }
+.ct-bar{ height:5px; background:var(--line-soft); border-radius:3px; margin-top:5px; overflow:hidden; }
+.ct-bar i{ display:block; height:100%; background:var(--green); }
+.ct-g{ font-family:'Archivo',sans-serif; font-weight:800; font-size:13px; text-transform:uppercase; letter-spacing:.4px; color:var(--sub); margin:14px 0 4px; }
+.ct{ display:flex; align-items:center; gap:10px; padding:10px 10px 10px 12px; border:1px solid var(--line-soft); border-left:5px solid var(--k,#ccc); border-radius:var(--r); margin-bottom:6px; background:#fff; }
+.ct.done{ background:#f3faf6; }
+.ct .w{ flex:1; min-width:0; }
+.ct .w b{ display:block; font-size:15px; line-height:1.25; }
+.ct .w small{ display:block; font-size:12px; color:var(--sub); margin-top:2px; }
+.ct .w small.cok{ color:var(--green); font-weight:600; }
+.ct .w small.cerr{ color:var(--wax); font-weight:600; }
+.ct .st{ display:flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; flex:none; }
+.ct .st button{ width:44px; height:48px; font-size:1.4rem; font-weight:700; background:var(--cream); }
+.ct .st button:active{ background:var(--gold-soft); }
+.ct .st input{ width:58px; height:48px; border:0; border-left:1px solid var(--line); border-right:1px solid var(--line); text-align:center; font-size:20px; font-weight:800; -moz-appearance:textfield; }
+.ct .st input::-webkit-inner-spin-button{ -webkit-appearance:none; }
+.ct .st input:focus{ outline:none; background:var(--gold-soft); }
+.ct .st input::placeholder{ color:#c4c4c4; font-weight:600; }
+.ct-tip{ font-size:12px; color:var(--sub); margin:10px 0 0; line-height:1.45; }
+
 /* orders tab */
 .olist{ font-size:13px; }
 .ocard{ border:1px solid var(--line-soft); border-radius:var(--r); padding:10px 12px; margin-bottom:8px; }
@@ -245,6 +270,7 @@ table.ws{ border-collapse:separate; border-spacing:0; width:100%; font-size:12px
   </header>
   <nav class="tabs" role="tablist">
     <button class="tab" role="tab" data-tab="sheet" aria-selected="true">Order sheet</button>
+    <button class="tab" role="tab" data-tab="count">Count</button>
     <button class="tab" role="tab" data-tab="orders">Orders</button>
     <button class="tab" role="tab" data-tab="reps">Reps</button>
     <button class="tab" role="tab" data-tab="wines">Wines</button>
@@ -253,6 +279,7 @@ table.ws{ border-collapse:separate; border-spacing:0; width:100%; font-size:12px
 
   <main>
     <section id="tab-sheet"></section>
+    <section id="tab-count" class="hide"></section>
     <section id="tab-orders" class="hide"></section>
     <section id="tab-reps" class="hide"></section>
     <section id="tab-wines" class="hide"></section>
@@ -285,7 +312,7 @@ const KINDS = [['house','House'],['bubbles','Bubbles'],['rose','Rosé'],['white'
 const kindName = k => (KINDS.find(x => x[0] === k) || KINDS[5])[1];
 let S = null;               // state from the function
 let LOC = new URLSearchParams(location.search).get('loc') || localStorage.getItem('greys_wine_loc') || 'memphis';
-let TAB = 'sheet';
+let TAB = ['sheet','count','orders','reps','wines','settings'].includes(new URLSearchParams(location.search).get('tab')) ? new URLSearchParams(location.search).get('tab') : 'sheet';
 let wineFilter = 'on';
 const flAll = {};           // flight colour -> show every wine, not just that colour
 const FL = [['white','White',['white','house','bubbles','other']],['rose','Rosé',['rose','house','bubbles','other']],['red','Red',['red','house','other']]];
@@ -447,10 +474,10 @@ function lineFor(w){
 
 /* ── render ──────────────────────────────────────────────── */
 function render(){
-  ['sheet','orders','reps','wines','settings'].forEach(t => $('#tab-' + t).classList.toggle('hide', t !== TAB));
+  ['sheet','count','orders','reps','wines','settings'].forEach(t => $('#tab-' + t).classList.toggle('hide', t !== TAB));
   document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === TAB ? 'true' : 'false'));
   $('#foot').classList.toggle('hide', TAB !== 'sheet');
-  ({ sheet: renderSheet, orders: renderOrders, reps: renderReps, wines: renderWines, settings: renderSettings })[TAB]();
+  ({ sheet: renderSheet, count: renderCount, orders: renderOrders, reps: renderReps, wines: renderWines, settings: renderSettings })[TAB]();
 }
 
 function renderSheet(){
@@ -554,6 +581,75 @@ function renderSheet(){
     totals();
   }));
   totals();
+}
+
+/* ── COUNT: take inventory on a phone; each number saves as the shelf count ── */
+let countQ = '', countTodo = false;
+const countTimers = {};
+function countedToday(w){ const c = IX.count.get(w.id); return c && chiDay(c.counted_at) === S.today; }
+function renderCount(){
+  const el = $('#tab-count');
+  const all = S.items.filter(w => w.active);
+  const q = countQ.trim().toLowerCase();
+  const list = all.filter(w => (!q || w.name.toLowerCase().includes(q)) && (!countTodo || !countedToday(w)));
+  const done = all.filter(countedToday).length;
+  const groups = KINDS.map(([k, label]) => ({ label, ws: list.filter(w => (w.kind || 'other') === k).sort((a, b) => a.name.localeCompare(b.name)) })).filter(g => g.ws.length);
+  const card = w => {
+    const oh = onHand(w), today = countedToday(w);
+    const should = oh ? Math.max(0, Math.round(oh.v * 2) / 2) : null;
+    const sub = today ? `<small class="cok">✓ Counted today</small>`
+      : `<small>${oh ? `Last count ${n1(oh.count)} on ${md(oh.day)} · should have about ${n1(should)}` : 'Never counted'}</small>`;
+    return `<div class="ct ${today ? 'done' : ''}" style="--k:var(--k-${w.kind||'other'})" data-ct="${w.id}">
+      <div class="w"><b>${esc(w.name)}</b>${sub}</div>
+      <div class="st">
+        <button type="button" data-cd="${w.id}" data-d="-1" aria-label="One less">−</button>
+        <input type="number" inputmode="decimal" min="0" step="0.5" enterkeyhint="next" data-ci="${w.id}" value="${today ? esc(n1(oh.count)) : ''}" placeholder="${should == null ? '–' : esc(n1(should))}" aria-label="Count of ${esc(w.name)}">
+        <button type="button" data-cd="${w.id}" data-d="1" aria-label="One more">+</button>
+      </div></div>`;
+  };
+  el.innerHTML = `
+    <div class="ct-top">
+      <div class="row1"><input type="search" id="cq" placeholder="Find a wine" value="${esc(countQ)}">
+        <button class="chip" id="ctTodo" aria-pressed="${countTodo}" style="white-space:nowrap;min-height:44px;flex:none;padding:0 12px">Still to count</button></div>
+      <div class="ct-prog"><span><b>${done} of ${all.length}</b> counted today</span><span>Saves as you go</span></div>
+      <div class="ct-bar"><i style="width:${all.length ? Math.round(done / all.length * 100) : 0}%"></i></div>
+    </div>
+    ${groups.map(g => `<div class="ct-g">${g.label}</div>${g.ws.map(card).join('')}`).join('') || `<div class="empty">${countTodo ? 'Everything is counted. 🍷' : 'No wines match.'}</div>`}
+    <p class="ct-tip">Type the number of bottles, or tap + / −. Grey numbers are what the sheet expects; the first tap starts from there. Half a bottle = 0.5. A fix within 30 minutes replaces the count instead of adding another.</p>`;
+
+  const cq = $('#cq'); cq.oninput = () => { countQ = cq.value; const pos = cq.selectionStart; renderCount(); const n = $('#cq'); n.focus(); n.setSelectionRange(pos, pos); };
+  $('#ctTodo').onclick = () => { countTodo = !countTodo; renderCount(); };
+  const inputs = [...el.querySelectorAll('[data-ci]')];
+  inputs.forEach((inp, i) => {
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); const nx = inputs[i + 1]; if (nx) { nx.focus(); nx.scrollIntoView({ block:'center', behavior:'smooth' }); } else inp.blur(); } });
+    inp.addEventListener('change', () => queueCount(+inp.dataset.ci, 0));
+  });
+  el.querySelectorAll('[data-cd]').forEach(b => b.onclick = () => {
+    const id = +b.dataset.cd, inp = el.querySelector(`[data-ci="${id}"]`);
+    const base = inp.value !== '' ? Number(inp.value) : Math.round(Number(inp.placeholder) || 0) - (Number(b.dataset.d) > 0 ? 1 : -1);
+    inp.value = Math.max(0, base + Number(b.dataset.d));
+    queueCount(id, 900);   // wait for more taps before saving
+  });
+}
+function queueCount(id, wait){
+  clearTimeout(countTimers[id]);
+  const sub = document.querySelector(`[data-ct="${id}"] .w small`);
+  if (sub){ sub.className = ''; sub.textContent = 'Saving…'; }
+  countTimers[id] = setTimeout(async () => {
+    const inp = document.querySelector(`[data-ci="${id}"]`);
+    if (!inp || inp.value.trim() === '') { if (sub) sub.textContent = ''; return; }
+    try {
+      const r = await call('save-count', { wine_id: id, qty: Number(inp.value) });
+      S.counts = S.counts.filter(c => c.wine_id !== id).concat(r.count);
+      index();
+      const o = lsGet('ovr', {}); delete o[id]; lsSet('ovr', o);   // order is re-worked from the new count
+      const row = document.querySelector(`[data-ct="${id}"]`);
+      if (row){ row.classList.add('done'); const s2 = row.querySelector('.w small'); s2.className = 'cok'; s2.textContent = `✓ Saved ${n1(r.count.qty)}`; }
+      const all = S.items.filter(w => w.active), done = all.filter(countedToday).length;
+      const pg = document.querySelector('.ct-prog b'); if (pg) pg.textContent = `${done} of ${all.length}`;
+      const bar = document.querySelector('.ct-bar i'); if (bar) bar.style.width = Math.round(done / all.length * 100) + '%';
+    } catch(e){ const s2 = document.querySelector(`[data-ct="${id}"] .w small`); if (s2){ s2.className = 'cerr'; s2.textContent = 'Not saved: ' + e.message; } }
+  }, wait);
 }
 
 async function saveCount(id, inp){
