@@ -49,7 +49,8 @@ Deno.serve(async (req: Request) => {
     if (done) return json({ ok: true, skipped: "already sent for " + target });
   }
 
-  const { data: shifts, error } = await admin.from("portal_shifts").select("*").eq("date", target).order("start_time");
+  // the posted schedule only, never a manager's unpublished edits
+  const { data: shifts, error } = await admin.from("portal_posted_shifts").select("*").eq("date", target).order("start_time");
   if (error) return json({ error: error.message }, 500);
   const byEmp: Record<number, any[]> = {};
   // scheduled days off never get a "you work tomorrow" email (same rule as portal-api's text reminder)

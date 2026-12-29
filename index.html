@@ -3027,7 +3027,7 @@ function calGoToday(){ _calYear=new Date().getFullYear(); _calMonth=new Date().g
 </script>
 <div style="text-align:center;padding:14px 20px 22px;font-size:0.78rem;color:#8fa0ae;">Greys Fine Cheese &amp; Entertaining · <a href="/terms" style="color:#0b6aa9;text-decoration:none;font-weight:600;">SMS Terms</a> · <a href="/privacy" style="color:#0b6aa9;text-decoration:none;font-weight:600;">Privacy Policy</a></div>
 <!-- HOME-V6 WIDGETS: fills the home tiles with live numbers. Read-only, same public key and the same feeds this page already uses
-     (portal-api reservations, catering leads, portal_shifts, cheese_items and Stuff to Know).
+     (portal-api reservations, catering leads, portal_posted_shifts, cheese_items and Stuff to Know).
      Refreshes every 5 minutes while the home screen is open, and when the app comes back to the front. -->
 <script>
 (function(){
@@ -3189,7 +3189,7 @@ function calGoToday(){ _calYear=new Date().getFullYear(); _calMonth=new Date().g
       : '<i class="ti ti-lock"></i> Manager sign-in shows names';
   }
 
-  // ── SCHEDULE: who's on today (portal_shifts), my next shift, who's off ──
+  // ── SCHEDULE: who's on today (portal_posted_shifts: the published schedule only), my next shift, who's off ──
   var SH=null;
   function kindOf(s){ return (s.kind==='oncall'||s.kind==='off'||s.kind==='offsite') ? s.kind : 'shift'; }
   async function shifts(){
@@ -3198,7 +3198,7 @@ function calGoToday(){ _calYear=new Date().getFullYear(); _calMonth=new Date().g
     try{
       var r=await Promise.all([
         sb.from('portal_employees').select('id,name,login_id,location').in('location',grp).eq('active',true),
-        sb.from('portal_shifts').select('employee_id,date,start_time,end_time,kind,location').in('location',grp)
+        sb.from('portal_posted_shifts').select('employee_id,date,start_time,end_time,kind,location').in('location',grp)
           .gte('date',fmt(t0)).lte('date',fmt(new Date(t0.getTime()+14*864e5))).order('date').order('start_time')
       ]);
       if(r[0].error || r[1].error) throw new Error('shifts');
