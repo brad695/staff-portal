@@ -40,19 +40,19 @@ const cells = (page, sel) => page.locator(sel).evaluateAll((a) => a.map((c) => c
   console.log("Staff schedule");
   const s = await open(browser, "schedule.html", 1200);
   const g = await cells(s, "#gridBody tr:first-child td:not(.emp)");
-  same("grid labels each day", [g[0], g[1], g[2], g[3], g[6]], ["off", "requested off", "requested off", "requested off", "off"]);
-  t("part-day request keeps its hours", /^requested off 2/.test(g[5]), g[5]);
+  same("grid labels each day", [g[0], g[1], g[2], g[3], g[6]], ["off", "r/o", "r/o", "r/o", "off"]);
+  t("part-day request keeps its hours", /^r\/o 2/.test(g[5]), g[5]);
   t("the two have different colors", (await s.evaluate(() => { const c = (q) => getComputedStyle(document.querySelector(q)).backgroundColor; return c("#gridBody .cell-off.req") !== c("#gridBody .cell-off:not(.req)"); })));
   const my = await cells(s, "#myWeek .my-main");
-  same("my week matches, reason without the marker", [my[0], my[1], my[2], my[3], my[6]], ["off", "requested off", "requested off wedding", "requested off", "off thanks for sat"]);
+  same("my week matches, reason without the marker", [my[0], my[1], my[2], my[3], my[6]], ["off", "r/o", "r/o wedding", "r/o", "off thanks for sat"]);
   await shot(s, "staff-grid", ".grid-wrap"); await shot(s, "staff-myweek", "#myWeek");
 
   console.log("Manager grid");
   const m = await open(browser, "manager.html", 1300);
   await m.evaluate(() => mtab("scheduling")); await m.waitForTimeout(500);
   const mg = await cells(m, "#sgAll .section-card:first-child tbody tr:first-child td.sg-cell");
-  same("grid labels each day", [mg[0], mg[1], mg[2], mg[6]], ["off", "requested off", "requested off", "off"]);
-  t("approved request says so", /requested off/.test(mg[3]) && /requested off 2/.test(mg[5]), mg);
+  same("grid labels each day", [mg[0], mg[1], mg[2], mg[6]], ["off", "r/o", "r/o", "off"]);
+  t("approved request says so", /r\/o/.test(mg[3]) && /r\/o 2/.test(mg[5]), mg);
   await shot(m, "manager-grid", "#sgAll .section-card");
   const res = await m.evaluate(async () => {
     const out = { calls: [] }, $ = (i) => document.getElementById(i), S = SG.memphis.shifts;
@@ -68,7 +68,7 @@ const cells = (page, sel) => page.locator(sel).evaluateAll((a) => a.map((c) => c
   });
   same("edit box opens on Requested off with only the reason", res.edit, ["reqoff", "wedding", "none"]);
   same("saves: keep request, switch to Off, new request, copy", res.calls, [["update-shift", "off", "Requested off: wedding", "00:00"], ["update-shift", "off", "", "00:00"], ["add-shift", "off", "Requested off", "00:00"], ["add-shift", "off", "Requested off", "00:00"]]);
-  same("printout labels each day", [0, 1, 2, 3, 6].map((i) => res.print[i]), ["OFF", "REQUESTED OFF", "REQUESTED OFF", "REQUESTED OFF", "OFF"]);
+  same("printout labels each day", [0, 1, 2, 3, 6].map((i) => res.print[i]), ["OFF", "R/O", "R/O", "R/O", "OFF"]);
   await browser.close();
   console.log(ok + " passed, " + bad + " failed"); process.exit(bad ? 1 : 0);
 })();

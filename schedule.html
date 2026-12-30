@@ -644,14 +644,14 @@ function render(){
     if(!dayShifts.length && !isOff) return;
     const dayCell = '<div class="my-day"><div class="dw">'+d.toLocaleDateString('en-US',{weekday:'short'})+'</div><div class="dn">'+d.getDate()+'</div></div>';
     if(isOff && !dayShifts.length){
-      rows.push('<div class="my-row">'+dayCell+'<div class="my-main"><span class="off-pill req">Requested off'+offTag(ow)+'</span></div></div>');
+      rows.push('<div class="my-row">'+dayCell+'<div class="my-main"><span class="off-pill req">R/O'+offTag(ow)+'</span></div></div>');
     }
     dayShifts.forEach(s=>{
       const locTag = LOC_GROUPS[LOC].length>1 ? ' <span class="loc-tag '+s.location+'">'+LOC_SHORT[s.location]+'</span>' : '';
       const kind = shKind(s);
       if(kind==='off'){
         const req = shReq(s) || ow==='day', note = String(s.note||'').replace(REQ_OFF,'');
-        rows.push('<div class="my-row">'+dayCell+'<div class="my-main"><span class="off-pill'+(req?' req':'')+'">'+(req?'Requested off':'Off')+'</span>'+
+        rows.push('<div class="my-row">'+dayCell+'<div class="my-main"><span class="off-pill'+(req?' req':'')+'">'+(req?'R/O':'Off')+'</span>'+
           (note?'<div class="my-note">'+esc(note)+'</div>':'')+'</div></div>');
         return;
       }
@@ -673,7 +673,7 @@ function render(){
         '<div class="my-time">'+fmtTime(s.start_time)+' – '+fmtTime(s.end_time)+locTag+'</div>'+
         (s.role?'<div class="my-role">'+esc(s.role)+'</div>':'')+
         (s.note?'<div class="my-note">'+esc(s.note)+'</div>':'')+
-        '</div>'+(isOff?'<span class="off-pill req">'+(ow==='day' ? 'requested off?' : 'requested off'+offTag(ow)+(offHits(ME,s)?'?':''))+'</span>':'')+swapBtn+'</div>');
+        '</div>'+(isOff?'<span class="off-pill req">'+(ow==='day' ? 'R/O?' : 'R/O'+offTag(ow)+(offHits(ME,s)?'?':''))+'</span>':'')+swapBtn+'</div>');
     });
   });
   document.getElementById('myWeek').innerHTML = rows.length ? rows.join('') : '<div class="my-empty">'+(POSTED ? 'No shifts scheduled this week. 🎉' : 'This week\'s schedule hasn\'t been posted yet.')+'</div>';
@@ -695,11 +695,11 @@ function render(){
       const cls = di===todayIso ? ' class="today"' : '';
       const bits = [];
       const ow = offWhen(emp, di);
-      if(ow) bits.push('<div class="cell-off req">Requested off'+offTag(ow)+'</div>');
+      if(ow) bits.push('<div class="cell-off req">R/O'+offTag(ow)+'</div>');
       SHIFTS.filter(s=>s.employee_id===emp.id && s.date===di).forEach(s=>{
         const locTag = LOC_GROUPS[LOC].length>1 ? ' <span class="loc-tag '+s.location+'">'+LOC_SHORT[s.location]+'</span>' : '';
         const kind = shKind(s);
-        if(kind==='off'){ if(ow!=='day') bits.push(shReq(s)?'<div class="cell-off req">Requested off</div>':'<div class="cell-off">Off</div>'); return; }
+        if(kind==='off'){ if(ow!=='day') bits.push(shReq(s)?'<div class="cell-off req">R/O</div>':'<div class="cell-off">Off</div>'); return; }
         if(kind==='oncall'){ bits.push('<div class="sh oncall">On call'+(shHasTimes(s)?' '+fmtTime(s.start_time)+'–'+fmtTime(s.end_time):'')+locTag+'</div>'); return; }
         if(kind==='offsite'){ bits.push('<div class="sh offsite">Offsite'+(shHasTimes(s)?' '+fmtTime(s.start_time)+'–'+fmtTime(s.end_time):'')+locTag+(s.role?'<span class="r">'+esc(s.role)+'</span>':'')+'</div>'); return; }
         bits.push('<div class="sh">'+fmtTime(s.start_time)+'–'+fmtTime(s.end_time)+locTag+(s.role?'<span class="r">'+esc(s.role)+'</span>':'')+'</div>');
