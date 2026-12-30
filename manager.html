@@ -604,6 +604,7 @@ table.bulk thead th{ background:#f7f8fa; color:#5a6472; border-bottom:1px solid 
 #panel-scheduling .sg-chip{ border-radius:3px; padding:1px 3px; margin:2px 0; font-size:0.6rem; font-weight:700; text-align:center; line-height:1.25; overflow-wrap:anywhere; }
 #panel-scheduling .sg-off{ background:#f6dad4; color:var(--wax); text-transform:uppercase; font-weight:800; }
 #panel-scheduling .sg-off span{ text-transform:none; }
+#panel-scheduling .sg-chip.sg-req{ background:#ede9fe; color:#6d28d9; }
 #panel-scheduling .sg-pref{ background:#e7f6ee; color:#0a7a52; border:1px dashed #9fd8bc; }
 #panel-scheduling .sg-unav{ background:#ececec; color:#777; text-transform:uppercase; }
 #panel-scheduling .sg-shift{ border-radius:4px; padding:3px 4px; margin:2px 0; font-weight:700; cursor:grab; line-height:1.25; text-align:center; overflow-wrap:anywhere; }
@@ -612,6 +613,8 @@ table.bulk thead th{ background:#f7f8fa; color:#5a6472; border-bottom:1px solid 
 #panel-scheduling .sg-k{ text-transform:uppercase; font-size:0.6rem; letter-spacing:0.3px; }
 #panel-scheduling .sg-r{ font-size:0.62rem; font-weight:600; opacity:.85; }
 #panel-scheduling .sg-shift.sg-off{ background:#f6dad4; color:#9f2d20; }
+#panel-scheduling .sg-shift.sg-req{ background:#ede9fe; color:#6d28d9; }
+#panel-scheduling .sg-off .sg-k{ text-transform:uppercase; }
 #panel-scheduling .sg-oncall{ background:#fdebc4; color:#92400e; }
 #panel-scheduling .sg-offsite{ background:#dbeafe; color:#1d4ed8; }
 #panel-scheduling .sg-shift:not(.sg-off):not(.sg-oncall):not(.sg-offsite){ background:#d1fae5; color:#065f46; }
@@ -1427,7 +1430,7 @@ table.bulk thead th{ background:#f7f8fa; color:#5a6472; border-bottom:1px solid 
   <div id="panel-scheduling" class="panel">
     <div class="section-card">
       <h2>🗓️ Weekly Schedule — all locations</h2>
-      <div class="hint">Both schedules for the week below. A shift belongs to the grid you add it on. Click any cell to add a shift; <strong>drag a shift</strong> to another day or employee to copy it there (the original stays put); click one to edit, delete or copy it. Approved time off shows as a red <strong>OFF</strong> badge, and staff availability shows as grey <strong>unavail</strong> / green <strong>★</strong> chips. Edits stay private until you hit <strong>📣 Publish &amp; notify</strong> — that emails everyone whose week changed. Staff open their schedule at <strong>staff.greyscheese.com/schedule</strong> with their employee ID.</div>
+      <div class="hint">Both schedules for the week below. A shift belongs to the grid you add it on. Click any cell to add a shift; <strong>drag a shift</strong> to another day or employee to copy it there (the original stays put); click one to edit, delete or copy it. A day the employee asked for shows as a purple <strong>REQUESTED OFF</strong> badge (approved requests appear on their own), a day you gave them off shows as a red <strong>OFF</strong>, and staff availability shows as grey <strong>unavail</strong> / green <strong>★</strong> chips. Edits stay private until you hit <strong>📣 Publish &amp; notify</strong> — that emails everyone whose week changed. Staff open their schedule at <strong>staff.greyscheese.com/schedule</strong> with their employee ID.</div>
       <div class="toolbar">
         <button class="btn btn-ghost btn-sm" onclick="sgMove(-1)">‹ Prev</button>
         <strong id="sgLabel" style="min-width:190px;text-align:center;"></strong>
@@ -1466,6 +1469,7 @@ table.bulk thead th{ background:#f7f8fa; color:#5a6472; border-bottom:1px solid 
           <option value="oncall">On call</option>
           <option value="offsite">Offsite (catering, market, event)</option>
           <option value="off">Off — scheduled day off</option>
+          <option value="reqoff">Requested off — they asked for the day</option>
         </select></label>
       <div id="shTimesWrap" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
         <label style="font-size:0.72rem;font-weight:700;color:var(--sub);"><span id="shStartLbl">START</span>
@@ -4543,7 +4547,7 @@ window.addEventListener('resize', ()=>{
 function sgCell(loc, emp, d, wd){
   const g = SG[loc], di=sgIso(d), bits=[]; let hrs=0;
   const ow=sgOffWhen(loc,emp.name,di);
-  if(ow) bits.push('<div class="sg-chip sg-off">Off'+(ow==='day'?'':' <span>'+ow+'</span>')+'</div>');
+  if(ow) bits.push('<div class="sg-chip sg-off sg-req" title="Approved time-off request">Requested off'+(ow==='day'?'':' <span>'+ow+'</span>')+'</div>');
   sgAv(loc,emp.id,wd).forEach(a=>{
     bits.push(a.kind==='preferred'
       ? '<div class="sg-chip sg-pref" title="Prefers to work'+(a.note?': '+esc(a.note):'')+'">'+sgAvLabel(a)+'</div>'
@@ -4555,11 +4559,11 @@ function sgCell(loc, emp, d, wd){
     // offsite is worked time, but only counts hours when times were entered
     if(kind==='shift' || (kind==='offsite' && !noTimes)) hrs+=sgHours(s);
     const t = noTimes ? '' : '<span class="sg-t">'+sgFmtT(s.start_time)+'–'+sgFmtT(s.end_time)+'</span>';
-    const label = kind==='off' ? '<span class="sg-k">Off</span>'
+    const label = kind==='off' ? '<span class="sg-k">'+(sgReq(s)?'Requested off':'Off')+'</span>'
                 : kind==='oncall' ? '<span class="sg-k">On call</span>'+t
                 : kind==='offsite' ? '<span class="sg-k">Offsite</span>'+t
                 : '<span class="sg-t">'+sgFmtT(s.start_time)+'–'+sgFmtT(s.end_time)+'</span>';
-    bits.push('<div class="sg-shift sg-'+kind+'" draggable="true" ondragstart="sgDrag(event,\''+loc+'\','+s.id+')" onclick="event.stopPropagation();openShift(\''+loc+'\','+emp.id+',\''+di+'\','+s.id+')" title="Drag to copy · click to edit">'
+    bits.push('<div class="sg-shift sg-'+kind+(sgReq(s)?' sg-req':'')+'" draggable="true" ondragstart="sgDrag(event,\''+loc+'\','+s.id+')" onclick="event.stopPropagation();openShift(\''+loc+'\','+emp.id+',\''+di+'\','+s.id+')" title="Drag to copy · click to edit">'
       +label+(kind!=='off' && s.role?'<span class="sg-r">'+esc(s.role)+'</span>':'')+'</div>');
   });
   return { hrs, html:'<td class="sg-cell" onclick="openShift(\''+loc+'\','+emp.id+',\''+di+'\')" ondragover="sgOver(event)" ondrop="sgDrop(event,\''+loc+'\','+emp.id+',\''+di+'\')" title="Tap to add a shift">'+bits.join('')+'</td>' };
@@ -4642,10 +4646,10 @@ function printGrid(loc){
     const cells = days.map(d=>{
       const di=sgIso(d); const bits=[];
       const ow=sgOffWhen(loc,emp.name,di);
-      if(ow) bits.push('<div class="off">OFF'+(ow==='day'?'':' '+ow)+'</div>');
+      if(ow) bits.push('<div class="off req">REQUESTED OFF'+(ow==='day'?'':' '+ow)+'</div>');
       g.shifts.filter(s=>s.employee_id===emp.id && s.date===di).forEach(s=>{
         const kind = sgKind(s);
-        if(kind==='off'){ bits.push('<div class="off">OFF</div>'); return; }
+        if(kind==='off'){ if(ow!=='day') bits.push(sgReq(s)?'<div class="off req">REQUESTED OFF</div>':'<div class="off">OFF</div>'); return; }
         const noTimes = String(s.start_time).slice(0,5)==='00:00' && String(s.end_time).slice(0,5)==='00:00';
         if(kind==='oncall'){ bits.push('<div class="psh"><em>On call</em>'+(noTimes?'':' '+sgFmtT(s.start_time)+'–'+sgFmtT(s.end_time))+(s.role?'<br><small>'+esc(s.role)+'</small>':'')+'</div>'); return; }
         if(kind==='offsite'){ bits.push('<div class="psh"><em>Offsite</em>'+(noTimes?'':' '+sgFmtT(s.start_time)+'–'+sgFmtT(s.end_time))+(s.role?'<br><small>'+esc(s.role)+'</small>':'')+'</div>'); if(!noTimes) hrs+=sgHours(s); return; }
@@ -4666,7 +4670,7 @@ function printGrid(loc){
     +'th,td{border:1px solid #999;padding:6px;font-size:11px;vertical-align:top;text-align:center;}'
     +'th{background:#eee;}'
     +'td.nm,th.nm{text-align:left;white-space:nowrap;font-weight:bold;}'
-    +'.psh{margin:2px 0;} .off{color:#b00;font-weight:bold;} small{color:#444;font-weight:normal;}'
+    +'.psh{margin:2px 0;} .off{color:#b00;font-weight:bold;} .off.req{color:#6d28d9;} small{color:#444;font-weight:normal;}'
     +'@media print{ @page{ size:landscape; margin:12mm; } }'
     +'<\/style></head><body><h1>'+esc(wkTitle)+'</h1>'
     +'<table><thead><tr>'+head+'</tr></thead><tbody>'+rows+'</tbody></table>'
@@ -4686,13 +4690,13 @@ function openShift(loc, empId, date, shiftId){
     +sgOffWarn(sgOffWhen(loc,emp.name,date))
     +(unav?' — ⚠️ marked unavailable '+(unav.start_time?sgFmtT(String(unav.start_time).slice(0,5))+'–'+sgFmtT(String(unav.end_time||'').slice(0,5)):'all day'):'');
   const kind = sh ? sgKind(sh) : 'shift';
-  document.getElementById('shKindSel').value = kind;
+  document.getElementById('shKindSel').value = sgReq(sh) ? 'reqoff' : kind;
   const st = sh?String(sh.start_time).slice(0,5):'16:00', en = sh?String(sh.end_time).slice(0,5):'22:00';
   // off/oncall rows store 00:00–00:00 when no times were set — show blanks instead
   document.getElementById('shStart').value = (kind!=='shift' && st==='00:00' && en==='00:00') ? '' : st;
   document.getElementById('shEnd').value = (kind!=='shift' && st==='00:00' && en==='00:00') ? '' : en;
   document.getElementById('shRole').value = sh?(sh.role||''):(emp.role||'');
-  document.getElementById('shNote').value = sh?(sh.note||''):'';
+  document.getElementById('shNote').value = sh?(sgReq(sh)?sh.note.replace(REQ_OFF,''):(sh.note||'')):'';
   shKindUI();
   document.getElementById('shErr').textContent='';
   document.getElementById('shDelBtn').style.display = sh?'inline-block':'none';
@@ -4726,7 +4730,7 @@ async function shCopy(){
   if(empId===SH_CTX.empId && date===SH_CTX.date){ m.textContent='That’s this shift’s own slot — pick another day or employee.'; return; }
   const emp = SG[SH_CTX.loc].emps.find(e=>e.id===empId);
   const r = await fn('add-shift', { employee_id:empId, date, start_time:g.start, end_time:g.end, kind:g.kind,
-    role:g.kind==='off'?'':document.getElementById('shRole').value, note:document.getElementById('shNote').value, location:SH_CTX.loc });
+    role:g.kind==='off'?'':document.getElementById('shRole').value, note:g.note, location:SH_CTX.loc });
   if(!r.ok){ m.textContent='❌ '+(r.data.error||'Copy failed'); return; }
   const when = new Date(date+'T12:00:00').toLocaleDateString('en-US',{weekday:'short',month:'numeric',day:'numeric'});
   m.textContent = '✅ Copied to '+(emp?emp.name:'employee')+' · '+when
@@ -4737,8 +4741,14 @@ function shClose(){ document.getElementById('shiftModal').style.display='none'; 
 // normalize a shift row's kind (older rows have none)
 // shift = regular hours · oncall = on call · offsite = working away from the shop · off = day off
 function sgKind(s){ return s && (s.kind==='oncall'||s.kind==='off'||s.kind==='offsite') ? s.kind : 'shift'; }
+// REQUESTED OFF vs OFF (2026-12-30): a hand-entered requested day off is a normal 'off' row whose note starts with
+// "Requested off" (optionally "Requested off: why"), so the database, texts and reminders treat it as any day off.
+// Keep in sync between manager.html and schedule.html.
+const REQ_OFF = /^requested off(?:: *|$)/i;
+function sgReq(s){ return sgKind(s)==='off' && REQ_OFF.test(s.note||''); }
 function shKindUI(){
-  const kind = document.getElementById('shKindSel').value;
+  const req = document.getElementById('shKindSel').value==='reqoff';
+  const kind = req ? 'off' : document.getElementById('shKindSel').value;
   document.getElementById('shTimesWrap').style.display = kind==='off' ? 'none' : 'grid';
   document.getElementById('shRoleWrap').style.display = kind==='off' ? 'none' : 'block';
   // on-call and offsite may run all day — times optional for both
@@ -4746,7 +4756,7 @@ function shKindUI(){
   document.getElementById('shStartLbl').textContent = 'START'+opt;
   document.getElementById('shEndLbl').textContent = 'END'+opt;
   const saveBtn = document.querySelector('#shiftModal .btn-gold');
-  if(saveBtn) saveBtn.textContent = kind==='off' ? 'Save day off'
+  if(saveBtn) saveBtn.textContent = kind==='off' ? (req ? 'Save requested off' : 'Save day off')
     : kind==='oncall' ? 'Save on-call'
     : kind==='offsite' ? 'Save offsite' : 'Save shift';
   const roleIn = document.getElementById('shRole');
@@ -4754,7 +4764,9 @@ function shKindUI(){
 }
 // Gather modal fields; off/oncall/offsite may omit times (stored as 00:00–00:00)
 function shGather(){
-  const kind = document.getElementById('shKindSel').value;
+  const sel = document.getElementById('shKindSel').value, kind = sel==='reqoff' ? 'off' : sel;
+  let note = document.getElementById('shNote').value.trim();
+  if(sel==='reqoff') note = 'Requested off'+(note?': '+note:'');
   let start=document.getElementById('shStart').value, end=document.getElementById('shEnd').value;
   if(kind==='shift'){
     if(!start||!end) return { err:'Start and end times are required.' };
@@ -4764,7 +4776,7 @@ function shGather(){
     if(!!start !== !!end) return { err:'Set both start and end for '+what+' hours, or leave both blank.' };
     if(!start){ start='00:00'; end='00:00'; }
   }
-  return { kind, start, end };
+  return { kind, start, end, note };
 }
 async function shSave(){
   if(!SH_CTX) return;
@@ -4772,7 +4784,7 @@ async function shSave(){
   const g = shGather();
   if(g.err){ err.textContent=g.err; return; }
   const payload={ employee_id:SH_CTX.empId, date:SH_CTX.date, start_time:g.start, end_time:g.end, kind:g.kind,
-    role:g.kind==='off'?'':document.getElementById('shRole').value, note:document.getElementById('shNote').value, location:SH_CTX.loc };
+    role:g.kind==='off'?'':document.getElementById('shRole').value, note:g.note, location:SH_CTX.loc };
   const r = SH_CTX.shiftId ? await fn('update-shift', Object.assign({id:SH_CTX.shiftId},payload)) : await fn('add-shift', payload);
   if(!r.ok){ err.textContent='❌ '+(r.data.error||'Save failed'); return; }
   shClose(); sgLoad();
