@@ -258,6 +258,23 @@ async function verifyEmp(login_id: any, employee_id: any) {
   const { data } = await admin.from("portal_employees").select("*").ilike("login_id", likeLit(id)).eq("active", true);
   return (data || []).find((e: any) => e.id === empId) || null;
 }
+// ── POSTED ONLY (2026-12-30) ──────────────────────────────────────
+// portal_shifts is the managers' working copy. Staff pages, reminders and swap requests use
+// portal_posted_shifts: the newest published snapshot of each shop's week (view on portal_publishes).
+async function postedShift(shiftId: number): Promise<any> {
+  if (!shiftId) return null;
+  const { data } = await admin.from("portal_posted_shifts").select("*").eq("id", shiftId)
+    .order("published_at", { ascending: false }).limit(1);
+  return data?.[0] ?? null;
+}
+// Hand one posted shift to another employee, leaving the rest of the snapshot as published. Returns an error or "".
+async function repostShift(posted: any, toId: number): Promise<string> {
+  const { data, error } = await admin.from("portal_publishes").select("snapshot").eq("id", posted.publish_id).maybeSingle();
+  if (error || !data) return error?.message || "not found";
+  const snapshot = (data.snapshot || []).map((r: any) => Number(r.id) === Number(posted.id) ? { ...r, employee_id: toId } : r);
+  const up = await admin.from("portal_publishes").update({ snapshot }).eq("id", posted.publish_id);
+  return up.error?.message || "";
+}
 async function contactsFor(ids: number[], kind = "", skipped?: Set<number>): Promise<Record<number, string>> {
   const map: Record<number, string> = {};
   if (!ids.length) return map;
@@ -468,8 +485,8 @@ Deno.serve(async (req: Request) => {
       const shiftId = Number(payload.shift_id);
       const toId = Number(payload.to_employee_id);
       if (!shiftId || !toId) return json({ error: "shift_id and to_employee_id required" }, 400);
-      const { data: shift } = await admin.from("portal_shifts").select("*").eq("id", shiftId).maybeSingle();
-      if (!shift) return json({ error: "Shift not found" }, 404);
+      const shift = await postedShift(shiftId); // the published version: staff never learn of unpublished edits
+      if (!shift) return json({ error: "That shift isn't on the posted schedule. Refresh the page and try again." }, 404);
       const emp = await verifyEmp(payload.login_id, shift.employee_id);
       if (!emp) return json({ error: "You can only offer your own shifts." }, 403);
       if (toId === emp.id) return json({ error: "Pick a different employee." }, 400);
@@ -916,11 +933,19 @@ Deno.serve(async (req: Request) => {
           const { data } = await admin.from("portal_shifts").select("*").eq("id", swap.shift_id).maybeSingle();
           shift = data;
         }
+        // What staff know is the published version, so the messages below quote that one
+        const posted = await postedShift(Number(swap.shift_id));
         if (status === "approved") {
           if (!shift) return json({ error: "The shift no longer exists." }, 404);
           const { error } = await admin.from("portal_shifts").update({ employee_id: swap.to_employee_id }).eq("id", swap.shift_id);
           if (error) return json({ error: error.message }, 500);
+          // Approving a swap posts that one change; any other unpublished edits stay private
+          if (posted) {
+            const e = await repostShift(posted, swap.to_employee_id);
+            if (e) return json({ error: "The swap was made, but the posted schedule didn't update: " + e + ". Publish the week to update it." }, 500);
+          }
         }
+        shift = posted || shift;
         await admin.from("portal_swaps").update({ status, decided_at: new Date().toISOString() }).eq("id", id);
         const emails = await contactsFor([swap.from_employee_id, swap.to_employee_id], "swap");
         const phones = await phonesFor([swap.from_employee_id, swap.to_employee_id], "swap");
@@ -966,7 +991,7 @@ Deno.serve(async (req: Request) => {
           .order("date").order("start_time");
         if (error) return json({ error: error.message }, 500);
         const cur = (shifts || []).map((s: any) => ({
-          employee_id: s.employee_id, date: s.date,
+          id: s.id, employee_id: s.employee_id, date: s.date,
           start_time: String(s.start_time).slice(0, 5), end_time: String(s.end_time).slice(0, 5),
           role: s.role || "", note: s.note || "", kind: kindOf(s),
         }));
@@ -1098,7 +1123,7 @@ Deno.serve(async (req: Request) => {
         const nowCT = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Chicago" }));
         nowCT.setDate(nowCT.getDate() + 1);
         const target = nowCT.getFullYear() + "-" + String(nowCT.getMonth() + 1).padStart(2, "0") + "-" + String(nowCT.getDate()).padStart(2, "0");
-        const { data: shifts } = await admin.from("portal_shifts").select("*").eq("date", target).order("start_time");
+        const { data: shifts } = await admin.from("portal_posted_shifts").select("*").eq("date", target).order("start_time"); // published schedule only
         const byEmp: Record<number, any[]> = {};
         // scheduled-off entries never trigger a "you work tomorrow" text
         (shifts || []).filter((s: any) => kindOf(s) !== "off").forEach((s: any) => { (byEmp[s.employee_id] = byEmp[s.employee_id] || []).push(s); });

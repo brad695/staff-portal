@@ -3027,7 +3027,7 @@ function calGoToday(){ _calYear=new Date().getFullYear(); _calMonth=new Date().g
 </script>
 <div style="text-align:center;padding:14px 20px 22px;font-size:0.78rem;color:#8fa0ae;">Greys Fine Cheese &amp; Entertaining · <a href="/terms" style="color:#0b6aa9;text-decoration:none;font-weight:600;">SMS Terms</a> · <a href="/privacy" style="color:#0b6aa9;text-decoration:none;font-weight:600;">Privacy Policy</a></div>
 <!-- HOME-V6 WIDGETS: fills the home tiles with live numbers. Read-only, same public key and the same feeds this page already uses
-     (portal-api reservations, catering leads, portal_shifts, cheese_items and Stuff to Know).
+     (portal-api reservations, catering leads, portal_posted_shifts, cheese_items and Stuff to Know).
      Refreshes every 5 minutes while the home screen is open, and when the app comes back to the front. -->
 <script>
 (function(){
@@ -3189,20 +3189,22 @@ function calGoToday(){ _calYear=new Date().getFullYear(); _calMonth=new Date().g
       : '<i class="ti ti-lock"></i> Manager sign-in shows names';
   }
 
-  // ── SCHEDULE: who's on today (portal_shifts), my next shift, who's off ──
+  // ── SCHEDULE: who's on today (portal_posted_shifts: the published schedule only), my next shift, who's off ──
   var SH=null;
   function kindOf(s){ return (s.kind==='oncall'||s.kind==='off'||s.kind==='offsite') ? s.kind : 'shift'; }
   async function shifts(){
     var grp = LOC==='memphis' ? ['memphis'] : ['nashville','franklin'];
     var t0=new Date(); t0.setHours(0,0,0,0);
+    var mon=new Date(t0); mon.setDate(mon.getDate()-((mon.getDay()+6)%7));
     try{
       var r=await Promise.all([
         sb.from('portal_employees').select('id,name,login_id,location').in('location',grp).eq('active',true),
-        sb.from('portal_shifts').select('employee_id,date,start_time,end_time,kind,location').in('location',grp)
-          .gte('date',fmt(t0)).lte('date',fmt(new Date(t0.getTime()+14*864e5))).order('date').order('start_time')
+        sb.from('portal_posted_shifts').select('employee_id,date,start_time,end_time,kind,location').in('location',grp)
+          .gte('date',fmt(t0)).lte('date',fmt(new Date(t0.getTime()+14*864e5))).order('date').order('start_time'),
+        sb.from('portal_publishes').select('id').in('location',grp).eq('week_start',fmt(mon)).limit(1)
       ]);
       if(r[0].error || r[1].error) throw new Error('shifts');
-      SH={ emps:r[0].data||[], shifts:r[1].data||[] };
+      SH={ emps:r[0].data||[], shifts:r[1].data||[], posted:!!(r[2].error || (r[2].data||[]).length) };
     }catch(e){ if(!SH) fail('wgSchFoot'); return; }
     drawSched();
   }
@@ -3221,11 +3223,11 @@ function calGoToday(){ _calYear=new Date().getFullYear(); _calMonth=new Date().g
       : '<span class="av none"><i class="ti ti-users"></i></span>';
     $('tile-myshifts').classList.toggle('sch-empty', !ppl.length);
     setNum($('wgSchN'), ppl.length);
-    $('wgSchN').parentNode.hidden = !SH.shifts.length;
+    $('wgSchN').parentNode.hidden = !SH.shifts.length || !SH.posted;
     // tall: one person per line (8 per column); wide: up to 6 names; standard: 3
     var who=$('wgSchWho'), cols=colsFor(ppl.length, 8, sz.wEff), many=8*cols;
     spread(who, sz.h>1 ? cols : 1);
-    who.innerHTML = !ppl.length ? (SH.shifts.length ? 'Nobody on the schedule' : 'No shifts posted yet')
+    who.innerHTML = !ppl.length ? (!SH.posted ? 'This week isn’t posted yet' : SH.shifts.length ? 'Nobody on the schedule' : 'No shifts posted yet')
       : sz.h>1 ? ppl.slice(0, ppl.length>many ? many-1 : many).map(function(p){ return '<span class="sr"><b>'+esc(p.e.name)+'</b><span>'+hmT(p.s.start_time)+'–'+hmT(p.s.end_time)+'</span></span>'; }).join('')
           + (ppl.length>many ? '<span class="sr"><b>+'+(ppl.length-many+1)+' more</b></span>' : '')
       : ppl.slice(0, sz.wEff>1 ? 6 : 3).map(function(p){ return esc(first(p.e.name))+' '+hmT(p.s.start_time)+'–'+hmT(p.s.end_time); }).join(' · ');

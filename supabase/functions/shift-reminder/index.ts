@@ -2,6 +2,9 @@
 // Runs daily via pg_cron; idempotent — portal_reminder_log guards against double-sends,
 // so stray manual calls are harmless. Pass { force: true } to re-send (testing).
 //
+// POSTED ONLY (2026-12-30): reads portal_posted_shifts (the last published copy of the week), never the managers'
+// working copy, so a reminder can't give away an edit that isn't published. Week not published = no reminder.
+//
 // Mail goes through the shared `send-mail` function (was: send-confirmation, which is
 // now itself just a public proxy to send-mail). Provider choice lives there.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
@@ -49,7 +52,7 @@ Deno.serve(async (req: Request) => {
     if (done) return json({ ok: true, skipped: "already sent for " + target });
   }
 
-  const { data: shifts, error } = await admin.from("portal_shifts").select("*").eq("date", target).order("start_time");
+  const { data: shifts, error } = await admin.from("portal_posted_shifts").select("*").eq("date", target).order("start_time");
   if (error) return json({ error: error.message }, 500);
   const byEmp: Record<number, any[]> = {};
   // scheduled days off never get a "you work tomorrow" email (same rule as portal-api's text reminder)

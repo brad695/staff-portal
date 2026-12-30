@@ -4518,11 +4518,11 @@ function sgSerialize(rows){
 }
 function sgPubState(loc){
   const g = SG[loc];
-  if(!g.pub) return g.shifts.length ? {label:'Not published yet', cls:'pill-dirty'} : null;
+  if(!g.pub) return g.shifts.length ? {label:'Not published · staff can\'t see it', cls:'pill-dirty'} : null;
   const snap = (g.pub.snapshot||[]).map(s=>({employee_id:s.employee_id,date:s.date,start_time:s.start_time,end_time:s.end_time,role:s.role,note:s.note,kind:s.kind}));
   return sgSerialize(g.shifts)===sgSerialize(snap)
     ? {label:'Published ✓', cls:'pill-ok'}
-    : {label:'Unpublished changes', cls:'pill-dirty'};
+    : {label:'Unpublished changes · only managers see them', cls:'pill-dirty'};
 }
 
 /* SCHEDULE FIT — no sideways scrolling. Wide screens get the 7-day grid squeezed to the screen

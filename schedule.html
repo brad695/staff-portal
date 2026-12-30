@@ -573,6 +573,11 @@ function logout(){
 function moveWeek(n){ weekStart = addDays(weekStart, n*7); loadWeek(); }
 function goToday(){ weekStart = mondayOf(new Date()); loadWeek(); }
 
+let POSTED = true, LOAD_ERR = false;   // is this week published yet?
+function notPostedMsg(){
+  return LOAD_ERR ? 'Couldn\'t load the schedule. Check your connection and try again.'
+    : iso(addDays(weekStart,6)) < iso(new Date()) ? 'No schedule was posted for this week.' : 'This week\'s schedule isn\'t posted yet.';
+}
 async function loadWeek(){
   const from = iso(weekStart), to = iso(addDays(weekStart,6));
   const s = weekStart, e = addDays(weekStart,6);
@@ -581,12 +586,17 @@ async function loadWeek(){
     s.toLocaleDateString('en-US',{month:'short',day:'numeric'}) + ' – ' +
     e.toLocaleDateString('en-US', sameMonth?{day:'numeric'}:{month:'short',day:'numeric'});
   const GROUP = LOC_GROUPS[LOC];
-  const [emps, shifts, toff] = await Promise.all([
+  const [emps, shifts, toff, pubs] = await Promise.all([
     sb.from('portal_employees').select('*').in('location', GROUP).eq('active', true).order('sched_order',{ascending:true,nullsFirst:false}).order('name'),
-    sb.from('portal_shifts').select('*').in('location', GROUP).gte('date', from).lte('date', to).order('start_time'),
-    sb.from('portal_time_off').select('*').in('location', GROUP).eq('status','approved').lte('start_date', to)
+    // POSTED ONLY (2026-12-30): the last published copy of the week, never the managers' working copy (portal_shifts)
+    sb.from('portal_posted_shifts').select('*').in('location', GROUP).gte('date', from).lte('date', to).order('start_time'),
+    sb.from('portal_time_off').select('*').in('location', GROUP).eq('status','approved').lte('start_date', to),
+    sb.from('portal_publishes').select('id').in('location', GROUP).eq('week_start', from).limit(1)
   ]);
+  if(iso(weekStart)!==from) return;   // they've already moved to another week
   SHIFTS = shifts.data||[];
+  LOAD_ERR = !!(shifts.error || pubs.error);
+  POSTED = !!(pubs.data && pubs.data.length);
   // off-schedule staff (owners/admins: on_schedule = false) aren't rows or swap choices, unless they have a shift this week
   EMPLOYEES = (emps.data||[]).filter(e => e.on_schedule!==false || SHIFTS.some(s => s.employee_id===e.id));
   TIMEOFF = (toff.data||[]).filter(r => (r.end_date||r.start_date) >= from);
@@ -657,7 +667,7 @@ function render(){
           (s.note?'<div class="my-note">'+esc(s.note)+'</div>':'')+'</div></div>');
         return;
       }
-      const swapBtn = s.date>=todayIso ? '<button class="sw-btn" onclick="swapOpen('+s.id+')">Swap</button>' : '';
+      const swapBtn = s.date>=todayIso && s.id ? '<button class="sw-btn" onclick="swapOpen('+s.id+')">Swap</button>' : '';
       rows.push('<div class="my-row">'+dayCell+'<div class="my-main">'+
         '<div class="my-time">'+fmtTime(s.start_time)+' – '+fmtTime(s.end_time)+locTag+'</div>'+
         (s.role?'<div class="my-role">'+esc(s.role)+'</div>':'')+
@@ -665,7 +675,7 @@ function render(){
         '</div>'+(isOff?'<span class="off-pill">'+(ow==='day' ? 'off?' : 'off'+offTag(ow)+(offHits(ME,s)?'?':''))+'</span>':'')+swapBtn+'</div>');
     });
   });
-  document.getElementById('myWeek').innerHTML = rows.length ? rows.join('') : '<div class="my-empty">No shifts scheduled this week. 🎉</div>';
+  document.getElementById('myWeek').innerHTML = rows.length ? rows.join('') : '<div class="my-empty">'+(POSTED && !LOAD_ERR ? 'No shifts scheduled this week. 🎉' : notPostedMsg())+'</div>';
 
   /* full grid */
   document.getElementById('gridHead').innerHTML = '<th>Employee</th>' + days.map(d=>{
@@ -677,7 +687,8 @@ function render(){
     body.innerHTML = '<tr><td colspan="8"><div class="grid-empty">No employees set up for '+LOC_LABELS[LOC]+' yet.</div></td></tr>';
     return;
   }
-  body.innerHTML = EMPLOYEES.map(emp=>{
+  const notYet = (POSTED && !LOAD_ERR) ? '' : '<tr><td colspan="8"><div class="grid-empty">'+notPostedMsg()+'</div></td></tr>';
+  body.innerHTML = notYet + EMPLOYEES.map(emp=>{
     const me = ME && emp.id===ME.id;
     const cells = days.map(d=>{
       const di = iso(d);
@@ -739,7 +750,7 @@ async function swapLoad(){
   const shiftIds = [...new Set(rows.map(r=>r.shift_id))];
   let shMap = {};
   if(shiftIds.length){
-    const { data: shs } = await sb.from('portal_shifts').select('*').in('id', shiftIds);
+    const { data: shs } = await sb.from('portal_posted_shifts').select('*').in('id', shiftIds);
     (shs||[]).forEach(s=>{ shMap[s.id]=s; });
   }
   const empName = id => (EMPLOYEES.find(e=>e.id===id)||{}).name || 'a coworker';
