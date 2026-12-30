@@ -159,6 +159,25 @@ const addDays = (iso: string, n: number) => {
   return d.toISOString().slice(0, 10);
 };
 
+// An approved swap changes the posted schedule too: move just that one shift inside the week's latest published
+// snapshot, so staff see the swap without the manager's other unpublished edits. Returns an error message or "".
+async function swapInPosted(posted: any, toId: number): Promise<string> {
+  const week = addDays(posted.date, -((new Date(posted.date + "T12:00:00Z").getUTCDay() + 6) % 7)); // Monday
+  const { data: pub, error } = await admin.from("portal_publishes").select("id,snapshot")
+    .eq("location", posted.location).eq("week_start", week)
+    .order("published_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
+  if (error) return error.message;
+  const hm = (t: any) => String(t).slice(0, 5);
+  const rows: any[] = Array.isArray(pub?.snapshot) ? pub.snapshot : [];
+  const i = rows.findIndex((r) => r.id != null ? Number(r.id) === Number(posted.id)
+    : Number(r.employee_id) === Number(posted.employee_id) && r.date === posted.date
+      && hm(r.start_time) === hm(posted.start_time) && hm(r.end_time) === hm(posted.end_time));
+  if (!pub || i < 0) return "";
+  const snapshot = rows.map((r, k) => k === i ? { ...r, id: posted.id, employee_id: toId } : r);
+  const upd = await admin.from("portal_publishes").update({ snapshot }).eq("id", pub.id);
+  return upd.error ? upd.error.message : "";
+}
+
 // ── Notifications (reuses the send-confirmation relay: SMTP2GO / SendGrid) ──
 const MAIL_FROM = Deno.env.get("PORTAL_MAIL_FROM") ?? "GREYS Schedule <info@greyscheese.com>";
 const LOC_NAMES: Record<string, string> = { memphis: "Memphis", nashville: "Nashville", franklin: "Franklin" };
@@ -468,7 +487,8 @@ Deno.serve(async (req: Request) => {
       const shiftId = Number(payload.shift_id);
       const toId = Number(payload.to_employee_id);
       if (!shiftId || !toId) return json({ error: "shift_id and to_employee_id required" }, 400);
-      const { data: shift } = await admin.from("portal_shifts").select("*").eq("id", shiftId).maybeSingle();
+      // staff swap what was posted, never a manager's unpublished edits
+      const { data: shift } = await admin.from("portal_posted_shifts").select("*").eq("id", shiftId).limit(1).maybeSingle();
       if (!shift) return json({ error: "Shift not found" }, 404);
       const emp = await verifyEmp(payload.login_id, shift.employee_id);
       if (!emp) return json({ error: "You can only offer your own shifts." }, 403);
@@ -911,15 +931,18 @@ Deno.serve(async (req: Request) => {
         const { data: swap } = await admin.from("portal_swaps").select("*").eq("id", id).maybeSingle();
         if (!swap) return json({ error: "Swap not found" }, 404);
         if (!["pending_peer", "accepted"].includes(swap.status)) return json({ error: "Already handled." }, 409);
-        let shift: any = null;
-        {
-          const { data } = await admin.from("portal_shifts").select("*").eq("id", swap.shift_id).maybeSingle();
-          shift = data;
-        }
+        // Describe the shift as posted (what both people saw); fall back to the live row if it isn't posted.
+        const { data: posted } = await admin.from("portal_posted_shifts").select("*").eq("id", swap.shift_id).limit(1).maybeSingle();
+        const { data: live } = await admin.from("portal_shifts").select("*").eq("id", swap.shift_id).maybeSingle();
+        const shift: any = posted || live;
         if (status === "approved") {
-          if (!shift) return json({ error: "The shift no longer exists." }, 404);
+          if (!live) return json({ error: "The shift no longer exists." }, 404);
           const { error } = await admin.from("portal_shifts").update({ employee_id: swap.to_employee_id }).eq("id", swap.shift_id);
           if (error) return json({ error: error.message }, 500);
+          if (posted) {
+            const err = await swapInPosted(posted, swap.to_employee_id);
+            if (err) return json({ error: err }, 500);
+          }
         }
         await admin.from("portal_swaps").update({ status, decided_at: new Date().toISOString() }).eq("id", id);
         const emails = await contactsFor([swap.from_employee_id, swap.to_employee_id], "swap");
@@ -965,8 +988,9 @@ Deno.serve(async (req: Request) => {
           .eq("location", loc).gte("date", week).lte("date", weekEnd)
           .order("date").order("start_time");
         if (error) return json({ error: error.message }, 500);
+        // id lets a posted shift still be swapped after the manager edits the live one
         const cur = (shifts || []).map((s: any) => ({
-          employee_id: s.employee_id, date: s.date,
+          id: s.id, employee_id: s.employee_id, date: s.date,
           start_time: String(s.start_time).slice(0, 5), end_time: String(s.end_time).slice(0, 5),
           role: s.role || "", note: s.note || "", kind: kindOf(s),
         }));
@@ -1098,7 +1122,7 @@ Deno.serve(async (req: Request) => {
         const nowCT = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Chicago" }));
         nowCT.setDate(nowCT.getDate() + 1);
         const target = nowCT.getFullYear() + "-" + String(nowCT.getMonth() + 1).padStart(2, "0") + "-" + String(nowCT.getDate()).padStart(2, "0");
-        const { data: shifts } = await admin.from("portal_shifts").select("*").eq("date", target).order("start_time");
+        const { data: shifts } = await admin.from("portal_posted_shifts").select("*").eq("date", target).order("start_time");
         const byEmp: Record<number, any[]> = {};
         // scheduled-off entries never trigger a "you work tomorrow" text
         (shifts || []).filter((s: any) => kindOf(s) !== "off").forEach((s: any) => { (byEmp[s.employee_id] = byEmp[s.employee_id] || []).push(s); });
