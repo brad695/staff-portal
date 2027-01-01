@@ -211,3 +211,25 @@ dl{margin:0}
   .top.many{row-gap:8px}.top.many>.grow{flex-basis:calc(100% - 50px)}.top.many>.btn:not(.menu){flex:1}
   .bar.wide{grid-template-columns:minmax(0,1fr) 52px;gap:3px 9px}.bar.wide .t{grid-column:1/-1;grid-row:2;height:9px}
 }
+
+/* pipeline calendar: a month grid on wide screens, a day-by-day list on narrow ones */
+.cal .ch h2{flex:1}.cal .nx .ic{transform:scaleX(-1)}
+.wk,.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.wk{border-bottom:1px solid var(--line)}.wk div{padding:7px 9px;font-size:12.5px;font-weight:600;color:var(--sub)}
+.day{border-right:1px solid var(--line2);border-bottom:1px solid var(--line2);padding:6px;min-height:104px;display:grid;gap:6px;align-content:start;min-width:0}
+.day:nth-child(7n){border-right:0}.day.out{background:#fafbfc}.day.out .cev{opacity:.6}
+.dn{font-size:13px;font-weight:600;line-height:22px;padding:0 3px}.dn .wd{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.day{position:relative}.day.out .dn{color:var(--sub);font-weight:400}
+.day.now .n{display:inline-block;min-width:22px;text-align:center;border-radius:11px;background:var(--blue);color:#fff;margin-left:-3px}
+.cev{display:grid;gap:3px;text-align:left;width:100%;min-width:0;border:1px solid var(--line);border-radius:8px;background:#fff;padding:7px 8px;font-size:12.5px;line-height:1.35;overflow-wrap:anywhere}
+.cev:hover{border-color:#9db6d9}.cev .h{font-weight:600;font-size:13px}.cev .et{display:flex;justify-content:space-between;align-items:center;gap:6px}.cev .et .dot{margin:0}
+.cev .ad{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cev.ok{background:#f6fbf8;border-color:#cfe6d9}.cev.warn{background:#fffbf0;border-color:#f0e0b4}.cev.blue{background:#f7f9fd;border-color:#d3dff0}
+.nodate{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;align-items:start}.nodate+.hint,.cal+.hint{margin-top:14px}
+.calnone{display:none}
+@media (max-width:1100px){
+  .wk,.day.none,.day.out{display:none}.days{display:block}.calnone{display:block}
+  .day{border-right:0;padding:12px 14px;min-height:0;gap:8px}.dn .n{display:none}
+  .dn .wd{position:static;width:auto;height:auto;clip-path:none;font-size:13.5px}.day.now .wd{color:var(--blue-d)}.day.now .wd:after{content:', today'}
+  .cev{font-size:13.5px;padding:10px 12px}.cev .h{font-size:14.5px}
+}

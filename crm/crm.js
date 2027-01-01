@@ -136,20 +136,30 @@ async function unsubscribe(c, btn, after) {
 function allTags() { const m = new Map(); D.list.forEach((c) => c.tags.forEach((t) => m.set(t, (m.get(t) || 0) + 1))); return [...m].sort((a, b) => b[1] - a[1]); }
 
 /* ---------- pipelines ---------- */
-const PF = { kind: 'catering', shop: '', old: false };
+const PF = { kind: 'catering', shop: '', old: false, view: 'board', month: '', closed: false };
+try { if (localStorage.getItem('crm.pipe') === 'cal') { PF.view = 'cal'; PF.kind = ''; } } catch (e) { /* private window */ }
 Pages.pipelines = () => {
-  const inKind = D.leads.filter((l) => l.kind === PF.kind && !l.archived && (!PF.shop || l.shop === PF.shop));
+  const inKind = D.leads.filter((l) => (!PF.kind || l.kind === PF.kind) && !l.archived && (!PF.shop || l.shop === PF.shop));
   const op = inKind.filter((l) => OPEN.includes(l.stage)), won = inKind.filter((l) => l.stage === 'paid'), lost = inKind.filter((l) => l.stage === 'lost');
   const sent = op.filter((l) => ['contract_sent', 'signed', 'invoiced', 'deposit_paid'].includes(l.stage));
   const cut = since(60).slice(0, 10), fresh = (l) => PF.old || !['paid', 'lost'].includes(l.stage) || (l.event_date || l.created_at) >= cut;
+  const cal = PF.view === 'cal' ? calendar(inKind) : null;
   view('Pipelines', 'Same leads as Catering Leads in the manager page', '<button class="btn pri" data-new="lead">' + ic('plus', 's') + 'Lead</button>',
-    '<div class="tabs">' + Object.entries(KINDS).map(([k, l]) => '<button data-kind="' + k + '" class="' + (PF.kind === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>'
-    + '<div class="kpis k4">' + kpi('Open', usd(sum(op, (l) => l.value)), pl(op.length, 'lead'), true) + kpi('Waiting on the customer', usd(sum(sent, (l) => l.value)), pl(sent.length, 'proposal') + ' sent or signed') + kpi('Paid', usd(sum(won, (l) => l.value)), pl(won.length, 'event')) + kpi('Win rate', won.length + lost.length ? pct(won.length, won.length + lost.length) : '–', 'paid out of paid and closed') + '</div>'
-    + '<div class="tools"><div class="seg">' + [['', 'Both shops'], ['Memphis', 'Memphis'], ['Nashville', 'Nashville']].map(([k, l]) => '<button data-shop="' + k + '" class="' + (PF.shop === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div><label class="row small" style="gap:7px"><input type="checkbox" id="old"' + (PF.old ? ' checked' : '') + '> Show paid and closed older than 60 days</label></div>'
-    + '<div class="board">' + Object.keys(STAGES).map((s) => { const x = inKind.filter((l) => l.stage === s && fresh(l)); return '<div class="col" data-stage="' + s + '"><div class="colh"><div><span class="n">' + (s === 'paid' ? '<span class="dot g"></span>' : '') + STAGES[s] + '</span><span class="muted">' + x.length + '</span></div><div class="small muted num">' + usd(sum(x, (l) => l.value)) + '</div></div><div class="cards">' + x.map(dealCard).join('') + '</div></div>'; }).join('') + '</div><p class="hint">Drag a card to change its stage, or open it and pick one. Changing a stage does not email the customer.</p>');
+    '<div class="tabs">' + [['', 'All']].concat(Object.entries(KINDS)).map(([k, l]) => '<button data-kind="' + k + '" class="' + (PF.kind === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>'
+    + (cal ? cal.kpis : '<div class="kpis k4">' + kpi('Open', usd(sum(op, (l) => l.value)), pl(op.length, 'lead'), true) + kpi('Waiting on the customer', usd(sum(sent, (l) => l.value)), pl(sent.length, 'proposal') + ' sent or signed') + kpi('Paid', usd(sum(won, (l) => l.value)), pl(won.length, 'event')) + kpi('Win rate', won.length + lost.length ? pct(won.length, won.length + lost.length) : '–', 'paid out of paid and closed') + '</div>')
+    + '<div class="tools"><div class="seg">' + [['board', 'Board'], ['cal', 'Calendar']].map(([k, l]) => '<button data-view="' + k + '" aria-pressed="' + (PF.view === k) + '" class="' + (PF.view === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div><div class="seg">' + [['', 'Both shops'], ['Memphis', 'Memphis'], ['Nashville', 'Nashville']].map(([k, l]) => '<button data-shop="' + k + '" class="' + (PF.shop === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div><label class="row small" style="gap:7px"><input type="checkbox" id="old"' + ((cal ? PF.closed : PF.old) ? ' checked' : '') + '> ' + (cal ? 'Show closed leads' : 'Show paid and closed older than 60 days') + '</label></div>'
+    + (cal ? cal.body : '<div class="board">' + Object.keys(STAGES).map((s) => { const x = inKind.filter((l) => l.stage === s && fresh(l)); return '<div class="col" data-stage="' + s + '"><div class="colh"><div><span class="n">' + (s === 'paid' ? '<span class="dot g"></span>' : '') + STAGES[s] + '</span><span class="muted">' + x.length + '</span></div><div class="small muted num">' + usd(sum(x, (l) => l.value)) + '</div></div><div class="cards">' + x.map(dealCard).join('') + '</div></div>'; }).join('') + '</div><p class="hint">Drag a card to change its stage, or open it and pick one. Changing a stage does not email the customer.</p>'));
   $$('[data-kind]').forEach((b) => { b.onclick = () => { PF.kind = b.dataset.kind; Pages.pipelines(); }; });
   $$('[data-shop]').forEach((b) => { b.onclick = () => { PF.shop = b.dataset.shop; Pages.pipelines(); }; });
-  $('#old').onchange = (e) => { PF.old = e.target.checked; Pages.pipelines(); };
+  $('#old').onchange = (e) => { PF[cal ? 'closed' : 'old'] = e.target.checked; Pages.pipelines(); };
+  $$('[data-view]').forEach((b) => { b.onclick = () => {
+    if (PF.view === b.dataset.view) return;
+    PF.view = b.dataset.view; PF.kind = PF.view === 'cal' ? '' : 'catering';   // the calendar opens on everything booked, whatever its type
+    try { localStorage.setItem('crm.pipe', PF.view); } catch (e) { /* private window */ }
+    Pages.pipelines();
+  }; });
+  $$('[data-mon]').forEach((b) => { b.onclick = () => { const k = b.dataset.mon; PF.month = k === '0' ? '' : monthAdd(PF.month || today().slice(0, 7), +k); Pages.pipelines(); const f = $('[data-mon="' + k + '"]'); if (f) f.focus(); }; });
+  $$('.cev').forEach((b) => { b.onclick = () => dealDrawer(b.dataset.id); });
   let drag = null;
   $$('.deal').forEach((d) => {
     d.onclick = () => dealDrawer(d.dataset.id);
@@ -162,6 +172,34 @@ Pages.pipelines = () => {
     c.ondrop = (e) => { e.preventDefault(); c.classList.remove('over'); const l = D.leads.find((x) => x.id === drag); if (l && l.stage !== c.dataset.stage) move(l, c.dataset.stage, Pages.pipelines); };
   });
 };
+/* month view: every lead sits on its event date with what the shop needs to know that day */
+const monthAdd = (m, n) => { const d = dt(m + '-01'); d.setMonth(d.getMonth() + n); return iso(d).slice(0, 7); };
+const clock = (t) => { const m = /^(\d{1,2}):(\d\d)/.exec(t || ''); return m && !/[ap]m/i.test(t) ? (m[1] % 12 || 12) + (m[2] === '00' ? '' : ':' + m[2]) + (m[1] < 12 ? ' AM' : ' PM') : t || ''; };
+const SERVICE = { pickup: 'Pick-up', delivery: 'Delivery', onsite: 'On-site' };
+const BOOKED = ['signed', 'invoiced', 'deposit_paid', 'paid'];
+const stageTone = (s) => (s === 'lost' ? '' : BOOKED.includes(s) ? 'ok' : s === 'contract_sent' ? 'warn' : 'blue');
+const owed = (l) => (l.quote && BOOKED.includes(l.stage) && l.stage !== 'paid' ? Math.max(0, l.value - (l.quote.amount_paid_cents || 0) + (l.quote.refunded_cents || 0)) : 0);
+const evCard = (l) => '<button class="cev ' + stageTone(l.stage) + '" data-id="' + l.id + '"><span class="et"><b>' + (esc(clock(l.event_time)) || 'Time not set') + '</b>' + (l.unread ? '<span class="dot b" title="Unread message"></span>' : '') + '</span><span class="h">' + esc(l.name) + '</span><span>' + esc(leadTitle(l)) + '</span><span class="muted">' + [l.guests ? pl(l.guests, 'guest') : '', SERVICE[l.fulfillment], PF.shop ? '' : l.shop].filter(Boolean).join(' · ') + '</span>' + (l.fulfillment !== 'pickup' && l.address ? '<span class="muted ad">' + esc(l.address) + '</span>' : '') + (l.value ? '<span class="num"><b>' + usd(l.value) + '</b>' + (owed(l) ? ', ' + usd(owed(l)) + ' due' : '') + '</span>' : '') + '<span><span class="pill ' + stageTone(l.stage) + '">' + STAGES[l.stage] + '</span></span></button>';
+function calendar(leads) {
+  const m = PF.month || today().slice(0, 7), t0 = today(), show = leads.filter((l) => PF.closed || l.stage !== 'lost');
+  const mine = show.filter((l) => (l.event_date || '').slice(0, 7) === m), live = mine.filter((l) => l.stage !== 'lost');
+  const bk = live.filter((l) => BOOKED.includes(l.stage)), pend = live.filter((l) => !BOOKED.includes(l.stage)), due = live.filter(owed);
+  const none = show.filter((l) => !l.event_date), name = day(m + '-01', { month: 'long', year: 'numeric' });
+  const by = {}; show.forEach((l) => { if (l.event_date) (by[l.event_date] = by[l.event_date] || []).push(l); });
+  const d = dt(m + '-01'); d.setDate(1 - d.getDay());
+  let cells = '';
+  do {
+    for (let i = 0; i < 7; i++, d.setDate(d.getDate() + 1)) {
+      const k = iso(d), x = (by[k] || []).sort((a, b) => String(a.event_time || '99').localeCompare(String(b.event_time || '99'))), out = k.slice(0, 7) !== m;
+      cells += '<div class="day' + (out ? ' out' : '') + (k === t0 ? ' now' : '') + (x.length ? '' : ' none') + '"><div class="dn"><span class="wd">' + day(k, { weekday: 'long', month: 'long', day: 'numeric' }) + '</span><span class="n" aria-hidden="true">' + d.getDate() + '</span></div>' + x.map(evCard).join('') + '</div>';
+    }
+  } while (iso(d).slice(0, 7) === m);
+  return {
+    kpis: '<div class="kpis k4">' + kpi('Booked in ' + day(m + '-01', { month: 'long' }), usd(sum(bk, (l) => l.value)), pl(bk.length, 'event') + ' signed or paid', true) + kpi('Not booked yet', usd(sum(pend, (l) => l.value)), pl(pend.length, 'lead') + ' with a date') + kpi('Guests', n0(sum(bk, (l) => l.guests || 0)), 'at booked events') + kpi('Still to collect', usd(sum(due, owed)), 'from ' + pl(due.length, 'booked event')) + '</div>',
+    body: '<div class="card cal"><div class="ch"><h2 aria-live="polite">' + name + '</h2><button class="btn sm" data-mon="0">Today</button><button class="btn sm" data-mon="-1" aria-label="Previous month">' + ic('back', 's') + '</button><button class="btn sm nx" data-mon="1" aria-label="Next month">' + ic('back', 's') + '</button></div><div class="wk">' + ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((w) => '<div>' + w + '</div>').join('') + '</div><div class="days">' + cells + '</div>' + (mine.length ? '' : '<div class="calnone">' + empty('Nothing on the calendar for ' + name + '.') + '</div>') + '</div>'
+      + (none.length ? '<h3 class="sec">No event date yet <span class="muted">' + none.length + '</span></h3><div class="nodate">' + none.map(evCard).join('') + '</div>' : '') + '<p class="hint">Click an event for the full details, to change its stage, or to open the conversation.</p>',
+  };
+}
 async function move(l, stage, after) {
   const from = stageName(l), left = $('.board') ? $('.board').scrollLeft : 0;
   await busy(null, async () => { await Act.setStage(l, stage); toast(l.name + ': ' + from + ' to ' + stageName(l)); });
@@ -171,7 +209,7 @@ const dealCard = (l) => '<button class="deal" draggable="true" data-id="' + l.id
 function dealDrawer(id) {
   const l = D.leads.find((x) => x.id === id), dd = (a, b) => (b ? '<dt>' + a + '</dt><dd>' + b + '</dd>' : '');
   const o = openLayer('drawer', leadTitle(l), head(esc(leadTitle(l)), esc(l.name) + ' · ' + esc(l.code)) + '<div class="db"><div class="f"><label for="dst">Stage</label><select class="in" id="dst">' + Object.entries(STAGES).map(([k, v]) => '<option value="' + k + '"' + (k === l.stage ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div>'
-    + '<dl class="dl">' + dd('Value', l.value ? '<b>' + usd(l.value) + '</b>' : 'No proposal yet') + dd('Paid so far', l.quote && l.quote.amount_paid_cents ? usd(l.quote.amount_paid_cents) : '') + dd('Contact', '<a href="' + contactUrl(key(l.email)) + '">' + esc(l.name) + '</a>') + dd('Email', esc(l.email)) + dd('Phone', esc(l.phone)) + dd('Company', esc(l.company)) + dd('Event', l.event_date ? day(l.event_date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + (l.event_time ? ', ' + esc(l.event_time) : '') : '') + dd('Guests', l.guests) + dd('Shop', l.shop) + dd('Service', { pickup: 'Pick-up', delivery: 'Delivery', onsite: 'On-site' }[l.fulfillment]) + dd('Address', esc(l.address)) + dd('Budget', esc(l.budget)) + dd('Came in', when(l.created_at)) + '</dl></div>'
+    + '<dl class="dl">' + dd('Value', l.value ? '<b>' + usd(l.value) + '</b>' : 'No proposal yet') + dd('Paid so far', l.quote && l.quote.amount_paid_cents ? usd(l.quote.amount_paid_cents) : '') + dd('Contact', '<a href="' + contactUrl(key(l.email)) + '">' + esc(l.name) + '</a>') + dd('Email', esc(l.email)) + dd('Phone', esc(l.phone)) + dd('Company', esc(l.company)) + dd('Event', l.event_date ? day(l.event_date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + (l.event_time ? ', ' + esc(clock(l.event_time)) : '') : '') + dd('Guests', l.guests) + dd('Shop', l.shop) + dd('Service', SERVICE[l.fulfillment]) + dd('Address', esc(l.address)) + dd('Budget', esc(l.budget)) + dd('Came in', when(l.created_at)) + '</dl></div>'
     + '<div class="df"><a class="btn" target="_blank" rel="noopener" href="' + portalLink(l) + '">Proposal and invoice in the portal</a><button class="btn pri" data-thread="lead:' + l.id + '">Open conversation</button></div>');
   $('#dst', o).onchange = (e) => { const v = e.target.value; closeLayer(); move(l, v, Pages.pipelines); };
 }
