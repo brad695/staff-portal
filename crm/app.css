@@ -233,3 +233,11 @@ dl{margin:0}
   .dn .wd{position:static;width:auto;height:auto;clip-path:none;font-size:13.5px}.day.now .wd{color:var(--blue-d)}.day.now .wd:after{content:', today'}
   .cev{font-size:13.5px;padding:10px 12px}.cev .h{font-size:14.5px}
 }
+/* the shop's own calendar entries */
+.cal .day{cursor:pointer}.dn{display:flex;justify-content:space-between;align-items:center}
+.add{border:0;background:none;padding:3px;border-radius:6px;color:var(--sub);display:inline-flex;opacity:.45}.day:hover .add,.add:focus-visible{opacity:1}.add:hover{background:var(--blue-l);color:var(--blue-d)}
+.own{display:flex;gap:7px;align-items:flex-start;background:var(--track);border-radius:8px;padding:6px 8px;font-size:12.5px;line-height:1.35;min-width:0;cursor:default}
+.own:hover{background:#e4e8ef}.own input{margin:1px 0 0;width:15px;height:15px;flex:none;accent-color:var(--blue)}
+.own button{border:0;background:none;padding:0;text-align:left;flex:1;min-width:0;display:grid;gap:2px;overflow-wrap:anywhere}.own .tx{font-weight:500;white-space:pre-line}.own.done .tx{text-decoration:line-through;color:var(--sub);font-weight:400}
+@media (max-width:1100px){.own{font-size:14px;padding:10px 12px}.own input{width:18px;height:18px}.add{padding:8px;margin:-6px -4px}}
+@media (max-width:480px){.cal .ch{flex-wrap:wrap}.cal .ch h2{flex-basis:100%}}

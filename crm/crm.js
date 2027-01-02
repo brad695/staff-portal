@@ -3,6 +3,9 @@
 const Pages = {};
 const threads = () => D.leads.concat(D.inquiries).filter((x) => x.msgs.length || x.unread).sort((a, b) => String(b.last_message_at || '').localeCompare(String(a.last_message_at || '')));
 const unread = () => threads().filter((x) => x.unread && !x.archived);
+/* A calendar note is a crm_tasks row nobody has to tick off. It carries this fixed date in done_at, so it never counts as due or done. */
+const NOTE_MARK = '1970-01-01T00:00:00Z';
+const isNote = (t) => !!t.done_at && t.done_at < '1971';
 const openTasks = () => D.tasks.filter((t) => !t.done_at).sort((a, b) => String(a.due || '9').localeCompare(String(b.due || '9')));
 const dueTasks = () => openTasks().filter((t) => t.due && t.due <= today());
 const openLeads = () => D.leads.filter((l) => OPEN.includes(l.stage) && !l.archived);
@@ -160,6 +163,13 @@ Pages.pipelines = () => {
   }; });
   $$('[data-mon]').forEach((b) => { b.onclick = () => { const k = b.dataset.mon; PF.month = k === '0' ? '' : monthAdd(PF.month || today().slice(0, 7), +k); Pages.pipelines(); const f = $('[data-mon="' + k + '"]'); if (f) f.focus(); }; });
   $$('.cev').forEach((b) => { b.onclick = () => dealDrawer(b.dataset.id); });
+  if (cal) {
+    const again = () => { Pages.pipelines(); shell(); };
+    $$('[data-entry]').forEach((b) => { b.onclick = () => entryForm(D.tasks.find((t) => t.id === b.dataset.entry), '', again); });
+    $$('[data-add]').forEach((b) => { b.onclick = () => entryForm(null, b.dataset.add, again); });
+    $$('.day').forEach((c) => { c.onclick = (e) => { if (!e.target.closest('button,input,.own')) entryForm(null, $('[data-add]', c).dataset.add, again); }; });
+    wireTasks($('.cal'), again);
+  }
   let drag = null;
   $$('.deal').forEach((d) => {
     d.onclick = () => dealDrawer(d.dataset.id);
@@ -180,24 +190,44 @@ const BOOKED = ['signed', 'invoiced', 'deposit_paid', 'paid'];
 const stageTone = (s) => (s === 'lost' ? '' : BOOKED.includes(s) ? 'ok' : s === 'contract_sent' ? 'warn' : 'blue');
 const owed = (l) => (l.quote && BOOKED.includes(l.stage) && l.stage !== 'paid' ? Math.max(0, l.value - (l.quote.amount_paid_cents || 0) + (l.quote.refunded_cents || 0)) : 0);
 const evCard = (l) => '<button class="cev ' + stageTone(l.stage) + '" data-id="' + l.id + '"><span class="et"><b>' + (esc(clock(l.event_time)) || 'Time not set') + '</b>' + (l.unread ? '<span class="dot b" title="Unread message"></span>' : '') + '</span><span class="h">' + esc(l.name) + '</span><span>' + esc(leadTitle(l)) + '</span><span class="muted">' + [l.guests ? pl(l.guests, 'guest') : '', SERVICE[l.fulfillment], PF.shop ? '' : l.shop].filter(Boolean).join(' · ') + '</span>' + (l.fulfillment !== 'pickup' && l.address ? '<span class="muted ad">' + esc(l.address) + '</span>' : '') + (l.value ? '<span class="num"><b>' + usd(l.value) + '</b>' + (owed(l) ? ', ' + usd(owed(l)) + ' due' : '') + '</span>' : '') + '<span><span class="pill ' + stageTone(l.stage) + '">' + STAGES[l.stage] + '</span></span></button>';
+/* the shop's own entries: anything typed onto a day, plus tasks that have a due date */
+const typedTime = (s) => { const m = /\b(\d{1,2})(?::(\d\d))?\s*([ap])\.?m?\b/i.exec(s || ''); return m && m[1] >= 1 && m[1] <= 12 ? String(m[1] % 12 + (/p/i.test(m[3]) ? 12 : 0)).padStart(2, '0') + ':' + (m[2] || '00') : ''; };
+const ownCard = (t) => '<div class="own' + (t.done_at && !isNote(t) ? ' done' : '') + '">' + (isNote(t) ? '' : '<input type="checkbox" data-task="' + t.id + '"' + (t.done_at ? ' checked' : '') + ' aria-label="Done: ' + esc(t.title) + '">') + '<button data-entry="' + t.id + '"><span class="tx">' + esc(t.title) + '</span>' + (t.shop && !PF.shop ? '<span class="muted">' + esc(t.shop) + '</span>' : '') + '</button></div>';
+function entryForm(t, date, after) {
+  if (!D.extras) return toast('Calendar notes are not switched on yet.', true);
+  const o = openLayer('modal', t ? 'Edit entry' : 'Add to calendar', head(t ? 'Edit entry' : 'Add to calendar', 'Only managers see this. Customers never do.') + '<form class="db" id="ef"><div class="f"><label for="e_t">What is it?</label><textarea class="in" id="e_t" required autofocus maxlength="200" rows="3" placeholder="2 PM cheese delivery">' + esc(t ? t.title : '') + '</textarea></div><div class="two"><div class="f"><label for="e_d">Day</label><input class="in" id="e_d" type="date" required value="' + (t ? t.due : date) + '"></div><div class="f"><label for="e_s">Shop</label><select class="in" id="e_s">' + [['', 'Both'], ['Memphis', 'Memphis'], ['Nashville', 'Nashville']].map(([k, l]) => '<option value="' + k + '"' + (k === (t ? t.shop || '' : PF.shop) ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div></div><label class="row" style="align-items:flex-start"><input type="checkbox" id="e_r"' + (t && !isNote(t) ? ' checked' : '') + ' style="margin-top:3px"><span>Remind me<span class="small muted" style="display:block">Shows on the Dashboard and in Tasks until you check it off.</span></span></label></form><div class="df">' + (t ? '<button class="btn" id="e_x" style="margin-right:auto">Delete</button>' : '') + '<button class="btn" data-close>Cancel</button><button class="btn pri" form="ef" id="e_ok">' + (t ? 'Save' : 'Add') + '</button></div>');
+  const box = $('#e_t', o); box.setSelectionRange(box.value.length, box.value.length);
+  box.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#ef', o).requestSubmit(); } };
+  $('#ef', o).onsubmit = (e) => {
+    e.preventDefault(); const title = box.value.trim(); if (!title) return box.focus();
+    busy($('#e_ok', o), async () => {
+      const v = { title, due: $('#e_d', o).value, shop: $('#e_s', o).value || null, done_at: !$('#e_r', o).checked ? NOTE_MARK : t && !isNote(t) ? t.done_at : null };
+      if (t) await Act.editTask(t, v); else await Act.addTask(v);
+      closeLayer(); toast((t ? 'Saved for ' : 'Added to ') + day(v.due)); after();
+    });
+  };
+  if (t) $('#e_x', o).onclick = async () => { if (await ask('Delete this entry?', esc(t.title), 'Delete', true)) busy(null, async () => { await Act.delTask(t); toast('Deleted'); after(); }); };
+}
 function calendar(leads) {
   const m = PF.month || today().slice(0, 7), t0 = today(), show = leads.filter((l) => PF.closed || l.stage !== 'lost');
   const mine = show.filter((l) => (l.event_date || '').slice(0, 7) === m), live = mine.filter((l) => l.stage !== 'lost');
   const bk = live.filter((l) => BOOKED.includes(l.stage)), pend = live.filter((l) => !BOOKED.includes(l.stage)), due = live.filter(owed);
   const none = show.filter((l) => !l.event_date), name = day(m + '-01', { month: 'long', year: 'numeric' });
-  const by = {}; show.forEach((l) => { if (l.event_date) (by[l.event_date] = by[l.event_date] || []).push(l); });
+  const by = {}; show.forEach((l) => { if (l.event_date) (by[l.event_date] = by[l.event_date] || []).push({ at: l.event_time || '99', h: evCard(l) }); });
+  const own = D.tasks.filter((t) => t.due && (!PF.shop || !t.shop || t.shop === PF.shop));
+  own.forEach((t) => { (by[t.due] = by[t.due] || []).push({ at: typedTime(t.title), h: ownCard(t) }); });
   const d = dt(m + '-01'); d.setDate(1 - d.getDay());
   let cells = '';
   do {
     for (let i = 0; i < 7; i++, d.setDate(d.getDate() + 1)) {
-      const k = iso(d), x = (by[k] || []).sort((a, b) => String(a.event_time || '99').localeCompare(String(b.event_time || '99'))), out = k.slice(0, 7) !== m;
-      cells += '<div class="day' + (out ? ' out' : '') + (k === t0 ? ' now' : '') + (x.length ? '' : ' none') + '"><div class="dn"><span class="wd">' + day(k, { weekday: 'long', month: 'long', day: 'numeric' }) + '</span><span class="n" aria-hidden="true">' + d.getDate() + '</span></div>' + x.map(evCard).join('') + '</div>';
+      const k = iso(d), x = (by[k] || []).sort((a, b) => a.at.localeCompare(b.at)), out = k.slice(0, 7) !== m;
+      cells += '<div class="day' + (out ? ' out' : '') + (k === t0 ? ' now' : '') + (x.length ? '' : ' none') + '"><div class="dn"><span class="wd">' + day(k, { weekday: 'long', month: 'long', day: 'numeric' }) + '</span><span class="n" aria-hidden="true">' + d.getDate() + '</span><button class="add" data-add="' + k + '" aria-label="Add to ' + day(k, { weekday: 'long', month: 'long', day: 'numeric' }) + '">' + ic('plus', 's') + '</button></div>' + x.map((e) => e.h).join('') + '</div>';
     }
   } while (iso(d).slice(0, 7) === m);
   return {
     kpis: '<div class="kpis k4">' + kpi('Booked in ' + day(m + '-01', { month: 'long' }), usd(sum(bk, (l) => l.value)), pl(bk.length, 'event') + ' signed or paid', true) + kpi('Not booked yet', usd(sum(pend, (l) => l.value)), pl(pend.length, 'lead') + ' with a date') + kpi('Guests', n0(sum(bk, (l) => l.guests || 0)), 'at booked events') + kpi('Still to collect', usd(sum(due, owed)), 'from ' + pl(due.length, 'booked event')) + '</div>',
-    body: '<div class="card cal"><div class="ch"><h2 aria-live="polite">' + name + '</h2><button class="btn sm" data-mon="0">Today</button><button class="btn sm" data-mon="-1" aria-label="Previous month">' + ic('back', 's') + '</button><button class="btn sm nx" data-mon="1" aria-label="Next month">' + ic('back', 's') + '</button></div><div class="wk">' + ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((w) => '<div>' + w + '</div>').join('') + '</div><div class="days">' + cells + '</div>' + (mine.length ? '' : '<div class="calnone">' + empty('Nothing on the calendar for ' + name + '.') + '</div>') + '</div>'
-      + (none.length ? '<h3 class="sec">No event date yet <span class="muted">' + none.length + '</span></h3><div class="nodate">' + none.map(evCard).join('') + '</div>' : '') + '<p class="hint">Click an event for the full details, to change its stage, or to open the conversation.</p>',
+    body: '<div class="card cal"><div class="ch"><h2 aria-live="polite">' + name + '</h2><button class="btn sm pri" data-add="' + (m === t0.slice(0, 7) ? t0 : m + '-01') + '">' + ic('plus', 's') + 'Note</button><button class="btn sm" data-mon="0">Today</button><button class="btn sm" data-mon="-1" aria-label="Previous month">' + ic('back', 's') + '</button><button class="btn sm nx" data-mon="1" aria-label="Next month">' + ic('back', 's') + '</button></div><div class="wk">' + ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((w) => '<div>' + w + '</div>').join('') + '</div><div class="days">' + cells + '</div>' + (mine.length || own.some((t) => t.due.slice(0, 7) === m) ? '' : '<div class="calnone">' + empty('Nothing on the calendar for ' + name + '.') + '</div>') + '</div>'
+      + (none.length ? '<h3 class="sec">No event date yet <span class="muted">' + none.length + '</span></h3><div class="nodate">' + none.map(evCard).join('') + '</div>' : '') + '<p class="hint">Click any day to type in a note or reminder. Start with a time, like 2 PM, and it sorts into the day. Click an event for the full details, to change its stage, or to open the conversation.</p>',
   };
 }
 async function move(l, stage, after) {
@@ -243,7 +273,7 @@ const TF = { shop: '' };
 Pages.tasks = () => {
   if (!D.extras) return view('Tasks', '', '', extrasNote());
   const f = (t) => !TF.shop || t.shop === TF.shop, op = openTasks().filter(f), t0 = today();
-  const g = [['Overdue', op.filter((t) => t.due && t.due < t0)], ['Today', op.filter((t) => t.due === t0), 'Nothing due today.'], ['Coming up', op.filter((t) => !t.due || t.due > t0)], ['Done', D.tasks.filter((t) => t.done_at && f(t)).sort((a, b) => b.done_at.localeCompare(a.done_at)).slice(0, 20)]];
+  const g = [['Overdue', op.filter((t) => t.due && t.due < t0)], ['Today', op.filter((t) => t.due === t0), 'Nothing due today.'], ['Coming up', op.filter((t) => !t.due || t.due > t0)], ['Done', D.tasks.filter((t) => t.done_at && !isNote(t) && f(t)).sort((a, b) => b.done_at.localeCompare(a.done_at)).slice(0, 20)]];
   view('Tasks', dueTasks().length + ' due today or overdue', '<button class="btn pri" data-new="task">' + ic('plus', 's') + 'Task</button>', '<div class="seg" style="display:inline-flex">' + [['', 'Everyone'], ['Memphis', 'Memphis'], ['Nashville', 'Nashville']].map(([k, l]) => '<button data-shop="' + k + '" class="' + (TF.shop === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>'
     + g.filter((x) => x[1].length || x[2]).map(([l, x, e]) => '<div class="grp">' + l + ' <span class="muted">' + x.length + '</span></div><div class="card">' + (x.map(taskRow).join('') || empty(e)) + '</div>').join(''));
   $$('[data-shop]').forEach((b) => { b.onclick = () => { TF.shop = b.dataset.shop; Pages.tasks(); }; });

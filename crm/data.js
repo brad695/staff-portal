@@ -189,6 +189,7 @@ const Act = {
   async setSubscribed(c, on) { mustRow(await sb.from('em_contacts').update({ subscribed: on }).eq('id', c.em.id).select('id')); c.em.subscribed = on; c.sub = on ? 'subscribed' : 'unsubscribed'; },
   async addTask(t) { D.tasks.push(mustRow(await sb.from('crm_tasks').insert(t).select())); },
   async doneTask(t, on) { Object.assign(t, mustRow(await sb.from('crm_tasks').update({ done_at: on ? new Date().toISOString() : null }).eq('id', t.id).select())); },
+  async editTask(t, v) { Object.assign(t, mustRow(await sb.from('crm_tasks').update(v).eq('id', t.id).select())); },
   async delTask(t) { mustRow(await sb.from('crm_tasks').delete().eq('id', t.id).select('id')); D.tasks = D.tasks.filter((x) => x !== t); },
   async addNote(n) { D.notes.push(mustRow(await sb.from('crm_notes').insert(n).select())); },
   async addTag(c, tag) { if (c.tags.includes(tag)) return; must(await sb.from('crm_tags').insert({ email: c.email, tag })); c.tags.push(tag); },
