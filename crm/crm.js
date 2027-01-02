@@ -191,15 +191,41 @@ const stageTone = (s) => (s === 'lost' ? '' : BOOKED.includes(s) ? 'ok' : s === 
 const owed = (l) => (l.quote && BOOKED.includes(l.stage) && l.stage !== 'paid' ? Math.max(0, l.value - (l.quote.amount_paid_cents || 0) + (l.quote.refunded_cents || 0)) : 0);
 const evCard = (l) => '<button class="cev ' + stageTone(l.stage) + '" data-id="' + l.id + '"><span class="et"><b>' + (esc(clock(l.event_time)) || 'Time not set') + '</b>' + (l.unread ? '<span class="dot b" title="Unread message"></span>' : '') + '</span><span class="h">' + esc(l.name) + '</span><span>' + esc(leadTitle(l)) + '</span><span class="muted">' + [l.guests ? pl(l.guests, 'guest') : '', SERVICE[l.fulfillment], PF.shop ? '' : l.shop].filter(Boolean).join(' · ') + '</span>' + (l.fulfillment !== 'pickup' && l.address ? '<span class="muted ad">' + esc(l.address) + '</span>' : '') + (l.value ? '<span class="num"><b>' + usd(l.value) + '</b>' + (owed(l) ? ', ' + usd(owed(l)) + ' due' : '') + '</span>' : '') + '<span><span class="pill ' + stageTone(l.stage) + '">' + STAGES[l.stage] + '</span></span></button>';
 /* the shop's own entries: anything typed onto a day, plus tasks that have a due date */
-const typedTime = (s) => { const m = /\b(\d{1,2})(?::(\d\d))?\s*([ap])\.?m?\b/i.exec(s || ''); return m && m[1] >= 1 && m[1] <= 12 ? String(m[1] % 12 + (/p/i.test(m[3]) ? 12 : 0)).padStart(2, '0') + ':' + (m[2] || '00') : ''; };
-const ownCard = (t) => '<div class="own' + (t.done_at && !isNote(t) ? ' done' : '') + '">' + (isNote(t) ? '' : '<input type="checkbox" data-task="' + t.id + '"' + (t.done_at ? ' checked' : '') + ' aria-label="Done: ' + esc(t.title) + '">') + '<button data-entry="' + t.id + '"><span class="tx">' + esc(t.title) + '</span>' + (t.shop && !PF.shop ? '<span class="muted">' + esc(t.shop) + '</span>' : '') + '</button></div>';
+/* Times live at the front of the entry's text ("2–4 PM cheese delivery"), so they read the same in Tasks and on the Dashboard. */
+const AP = '(?:\\s*([ap])\\.?m\\.?|([ap]))(?![a-z])', HM = '(\\d{1,2})(?::([0-5]\\d))?';
+const RANGE = HM + '(?:' + AP + ')?\\s*(?:-|–|to|until)\\s*' + HM + AP, SINGLE = HM + AP;
+function readTime(s, lead) {
+  const f = (src) => new RegExp((lead ? '^\\s*' : '(?:^|[^\\d:])') + src + (lead ? '[\\s,:–-]*' : ''), 'i').exec(s || '');
+  const t24 = (h, m, ap) => (h >= 1 && h <= 12 ? String(h % 12 + (/p/i.test(ap) ? 12 : 0)).padStart(2, '0') + ':' + (m || '00') : '');
+  let m = f(RANGE);
+  if (m) {
+    const ap = m[7] || m[8], own = m[3] || m[4], b = t24(m[5], m[6], ap);
+    let a = t24(m[1], m[2], own || ap);
+    if (!own && a >= b) a = t24(m[1], m[2], /p/i.test(ap) ? 'a' : 'p');   // "11-2pm" starts in the morning
+    if (a && b) return { from: a, to: b, rest: s.slice(m.index + m[0].length) };
+  }
+  m = f(SINGLE); const a = m && t24(m[1], m[2], m[3] || m[4]);
+  return a ? { from: a, to: '', rest: s.slice(m.index + m[0].length) } : null;
+}
+const typedTime = (s) => (readTime(s) || { from: '' }).from;
+const span = (a, b) => (!b ? clock(a) : (a < '12') === (b < '12') ? clock(a).slice(0, -3) + '–' + clock(b) : clock(a) + '–' + clock(b));
+const ownCard = (t) => { const w = readTime(t.title, true); return '<div class="own' + (t.done_at && !isNote(t) ? ' done' : '') + '">' + (isNote(t) ? '' : '<input type="checkbox" data-task="' + t.id + '"' + (t.done_at ? ' checked' : '') + ' aria-label="Done: ' + esc(t.title) + '">') + '<button data-entry="' + t.id + '">' + (w ? '<b>' + span(w.from, w.to) + '</b>' : '') + '<span class="tx">' + esc(w ? w.rest : t.title) + '</span>' + (t.shop && !PF.shop ? '<span class="muted">' + esc(t.shop) + '</span>' : '') + '</button></div>'; };
 function entryForm(t, date, after) {
   if (!D.extras) return toast('Calendar notes are not switched on yet.', true);
-  const o = openLayer('modal', t ? 'Edit entry' : 'Add to calendar', head(t ? 'Edit entry' : 'Add to calendar', 'Only managers see this. Customers never do.') + '<form class="db" id="ef"><div class="f"><label for="e_t">What is it?</label><textarea class="in" id="e_t" required autofocus maxlength="200" rows="3" placeholder="2 PM cheese delivery">' + esc(t ? t.title : '') + '</textarea></div><div class="two"><div class="f"><label for="e_d">Day</label><input class="in" id="e_d" type="date" required value="' + (t ? t.due : date) + '"></div><div class="f"><label for="e_s">Shop</label><select class="in" id="e_s">' + [['', 'Both'], ['Memphis', 'Memphis'], ['Nashville', 'Nashville']].map(([k, l]) => '<option value="' + k + '"' + (k === (t ? t.shop || '' : PF.shop) ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div></div><label class="row" style="align-items:flex-start"><input type="checkbox" id="e_r"' + (t && !isNote(t) ? ' checked' : '') + ' style="margin-top:3px"><span>Remind me<span class="small muted" style="display:block">Shows on the Dashboard and in Tasks until you check it off.</span></span></label></form><div class="df">' + (t ? '<button class="btn" id="e_x" style="margin-right:auto">Delete</button>' : '') + '<button class="btn" data-close>Cancel</button><button class="btn pri" form="ef" id="e_ok">' + (t ? 'Save' : 'Add') + '</button></div>');
+  const w0 = (t && readTime(t.title, true)) || { from: '', to: '', rest: t ? t.title : '' };
+  const o = openLayer('modal', t ? 'Edit entry' : 'Add to calendar', head(t ? 'Edit entry' : 'Add to calendar', 'Only managers see this. Customers never do.') + '<form class="db" id="ef"><div class="f"><label for="e_t">What is it?</label><textarea class="in" id="e_t" required autofocus maxlength="180" rows="3" placeholder="Cheese delivery">' + esc(w0.rest) + '</textarea></div><div class="two"><div class="f"><label for="e_a">From (optional)</label><input class="in" id="e_a" type="time" value="' + w0.from + '"></div><div class="f"><label for="e_b">To (optional)</label><input class="in" id="e_b" type="time" value="' + w0.to + '"></div></div><div class="two"><div class="f"><label for="e_d">Day</label><input class="in" id="e_d" type="date" required value="' + (t ? t.due : date) + '"></div><div class="f"><label for="e_s">Shop</label><select class="in" id="e_s">' + [['', 'Both'], ['Memphis', 'Memphis'], ['Nashville', 'Nashville']].map(([k, l]) => '<option value="' + k + '"' + (k === (t ? t.shop || '' : PF.shop) ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div></div><label class="row" style="align-items:flex-start"><input type="checkbox" id="e_r"' + (t && !isNote(t) ? ' checked' : '') + ' style="margin-top:3px"><span>Remind me<span class="small muted" style="display:block">Shows on the Dashboard and in Tasks until you check it off.</span></span></label></form><div class="df">' + (t ? '<button class="btn" id="e_x" style="margin-right:auto">Delete</button>' : '') + '<button class="btn" data-close>Cancel</button><button class="btn pri" form="ef" id="e_ok">' + (t ? 'Save' : 'Add') + '</button></div>');
   const box = $('#e_t', o); box.setSelectionRange(box.value.length, box.value.length);
   box.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#ef', o).requestSubmit(); } };
   $('#ef', o).onsubmit = (e) => {
-    e.preventDefault(); const title = box.value.trim(); if (!title) return box.focus();
+    e.preventDefault(); let title = box.value.trim(); if (!title) return box.focus();
+    const typed = readTime(title, true), fa = $('#e_a', o).value, fb = $('#e_b', o).value;
+    const useTyped = typed && fa === w0.from;   // a time just typed beats the boxes, unless the boxes were changed too
+    const a = useTyped ? typed.from : fa, b = useTyped && (typed.to || fb === w0.to) ? typed.to : fb;
+    if (b && !a) { toast('Add a start time too.', true); return $('#e_a', o).focus(); }
+    if (b && b <= a) { toast('The end time has to be after the start time.', true); return $('#e_b', o).focus(); }
+    if (typed) title = typed.rest.trim();
+    if (!title) { toast('Type what it is, too.', true); return box.focus(); }
+    if (a) title = span(a, b) + ' ' + title;
     busy($('#e_ok', o), async () => {
       const v = { title, due: $('#e_d', o).value, shop: $('#e_s', o).value || null, done_at: !$('#e_r', o).checked ? NOTE_MARK : t && !isNote(t) ? t.done_at : null };
       if (t) await Act.editTask(t, v); else await Act.addTask(v);
@@ -227,7 +253,7 @@ function calendar(leads) {
   return {
     kpis: '<div class="kpis k4">' + kpi('Booked in ' + day(m + '-01', { month: 'long' }), usd(sum(bk, (l) => l.value)), pl(bk.length, 'event') + ' signed or paid', true) + kpi('Not booked yet', usd(sum(pend, (l) => l.value)), pl(pend.length, 'lead') + ' with a date') + kpi('Guests', n0(sum(bk, (l) => l.guests || 0)), 'at booked events') + kpi('Still to collect', usd(sum(due, owed)), 'from ' + pl(due.length, 'booked event')) + '</div>',
     body: '<div class="card cal"><div class="ch"><h2 aria-live="polite">' + name + '</h2><button class="btn sm pri" data-add="' + (m === t0.slice(0, 7) ? t0 : m + '-01') + '">' + ic('plus', 's') + 'Note</button><button class="btn sm" data-mon="0">Today</button><button class="btn sm" data-mon="-1" aria-label="Previous month">' + ic('back', 's') + '</button><button class="btn sm nx" data-mon="1" aria-label="Next month">' + ic('back', 's') + '</button></div><div class="wk">' + ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((w) => '<div>' + w + '</div>').join('') + '</div><div class="days">' + cells + '</div>' + (mine.length || own.some((t) => t.due.slice(0, 7) === m) ? '' : '<div class="calnone">' + empty('Nothing on the calendar for ' + name + '.') + '</div>') + '</div>'
-      + (none.length ? '<h3 class="sec">No event date yet <span class="muted">' + none.length + '</span></h3><div class="nodate">' + none.map(evCard).join('') + '</div>' : '') + '<p class="hint">Click any day to type in a note or reminder. Start with a time, like 2 PM, and it sorts into the day. Click an event for the full details, to change its stage, or to open the conversation.</p>',
+      + (none.length ? '<h3 class="sec">No event date yet <span class="muted">' + none.length + '</span></h3><div class="nodate">' + none.map(evCard).join('') + '</div>' : '') + '<p class="hint">Click any day to type in a note or reminder. Add a time, or type one first, like 2-4 PM, and it sorts into the day. Click an event for the full details, to change its stage, or to open the conversation.</p>',
   };
 }
 async function move(l, stage, after) {
